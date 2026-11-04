@@ -30,7 +30,7 @@ Implement these pieces in order:
 3. Add `server/.env.example` with `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`, and optional `PORT`.
 4. Implement `server/agent.go` with `agentService` that reads env once, constructs `agentkit.AgoraClient`, generates one-hour RTC+RTM ConvoAI tokens, builds managed `DeepgramSTT`, `OpenAI`, and `MiniMaxTTS` agents, starts sessions, stores sessions by `agent_id`, and stops by active session or SDK fallback.
 5. Implement `server/main.go` with `GET /get_config`, `POST /startAgent`, and `POST /stopAgent`; load `.env` from the `server/` working directory.
-6. In `GET /get_config`, replace missing, zero, or negative UIDs with a generated non-zero UID, generate a one-hour token with `agentkit.GenerateConvoAIToken`, and return `{ app_id, token, uid, channel_name, agent_uid }`.
+6. In `GET /get_config`, replace missing, zero, or negative UIDs with a generated non-zero UID, generate a one-hour token with `agentkit.GenerateClientToken`, and return `{ app_id, token, uid, channel_name, agent_uid }`.
 7. Create a Next.js App Router web app under `client/` with React, TypeScript, Tailwind, `agora-rtc-react`, `agora-rtm`, `agora-agent-client-toolkit`, and `agora-agent-uikit`.
 8. Implement `client/next.config.ts` rewrites for `/api/get_config`, `/api/startAgent`, and `/api/stopAgent` to `${AGENT_BACKEND_URL}/...`; return no rewrites when the env var is missing.
 9. Implement `client/src/services/api.ts` as the only browser API facade for `getConfig`, `startAgent`, and `stopAgent`.

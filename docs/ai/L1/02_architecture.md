@@ -64,7 +64,7 @@ If `AGENT_BACKEND_URL` is unset/empty, **no rewrites register** — the client c
 `server/agent.go`:
 
 - `agentService` holds the `agentkit.AgoraClient` built with `option.AreaUS` plus app ID / app certificate credentials.
-- `generateConfig(channel, uid)` treats missing, zero, and negative UIDs as "generate a usable UID", then calls `agentkit.GenerateConvoAIToken` with `ExpiresInHours(1)`.
+- `generateConfig(channel, uid)` treats missing, zero, and negative UIDs as "generate a usable UID", then calls `agentkit.GenerateClientToken` (RTC + RTM only, no ConvoAI service) with `ExpiresInHours(1)`.
 - `start(...)` constructs `agentkit.NewAgent(...)` with OpenAI / Deepgram / MiniMax vendors, `WithTurnDetectionConfig`, server-side RTM/error parameters, then `agent.CreateSession(...)` + `session.Start(ctx)`.
 - `stop(agentId)` ends the session via the SDK.
 

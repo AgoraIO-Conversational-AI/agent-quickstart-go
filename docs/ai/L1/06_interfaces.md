@@ -48,7 +48,7 @@ Error responses use `{ "detail": "..." }`, not the success envelope.
 ```json
 {
   "app_id": "string",
-  "token": "string",                // built by agentkit.GenerateConvoAIToken
+  "token": "string",                // built by agentkit.GenerateClientToken
   "uid": "string",                  // serialized number
   "channel_name": "string",
   "agent_uid": "string"

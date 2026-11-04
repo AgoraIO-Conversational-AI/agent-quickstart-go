@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/AgoraIO/agora-agents-go/v2/agentkit"
 	"github.com/AgoraIO/agora-agents-go/v2/agentkit/vendors"
+	"github.com/AgoraIO/agora-agents-go/v2/core"
 	"github.com/AgoraIO/agora-agents-go/v2/option"
 )
 
@@ -37,8 +40,44 @@ type agentService struct {
 	sessions map[string]sessionStopper
 }
 
+// agentStopper stops a session by ID when this process no longer holds its handle.
 type agentStopper interface {
-	StopAgent(ctx context.Context, agentID string) error
+	Stop(ctx context.Context, sessionID string) error
+}
+
+// v3SessionStopper stops sessions through the Platform session API.
+type v3SessionStopper struct {
+	client *agentkit.AgoraClient
+}
+
+func (s v3SessionStopper) Stop(ctx context.Context, sessionID string) error {
+	_, err := s.client.V3.Sessions.Stop(ctx, sessionID)
+	if sessionAlreadyStopped(err) {
+		return nil
+	}
+	return err
+}
+
+// sessionAlreadyStopped reports 404 TaskNotFound, or 409 TaskNotRunning / TaskConflict:
+// the session is gone or already stopping, so a stop request has nothing left to do.
+func sessionAlreadyStopped(err error) bool {
+	var apiErr *core.APIError
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+	if apiErr.StatusCode == http.StatusNotFound {
+		return true
+	}
+	if apiErr.StatusCode != http.StatusConflict || apiErr.Unwrap() == nil {
+		return false
+	}
+	var payload struct {
+		Reason string `json:"reason"`
+	}
+	if json.Unmarshal([]byte(apiErr.Unwrap().Error()), &payload) != nil {
+		return false
+	}
+	return payload.Reason == "TaskNotRunning" || payload.Reason == "TaskConflict"
 }
 
 type sessionStopper interface {
@@ -66,6 +105,7 @@ func newAgentService() (*agentService, error) {
 		return nil, errors.New("AGORA_APP_ID and AGORA_APP_CERTIFICATE are required")
 	}
 
+	// The v3 preview session API is only available in option.AreaUS.
 	agoraClient := agentkit.NewAgoraClient(agentkit.AgoraClientOptions{
 		Area:           option.AreaUS,
 		AppID:          appID,
@@ -77,7 +117,7 @@ func newAgentService() (*agentService, error) {
 		certificate:   certificate,
 		greeting:      defaultGreeting,
 		sessionClient: agoraClient,
-		stopClient:    agoraClient,
+		stopClient:    v3SessionStopper{client: agoraClient},
 		sessions:      make(map[string]sessionStopper),
 	}, nil
 }
@@ -99,11 +139,13 @@ func (s *agentService) generateConfig(channel string, uid int) (*configData, err
 		return nil, fmt.Errorf("resolve token expiry: %w", err)
 	}
 
-	token, err := agentkit.GenerateConvoAIToken(agentkit.GenerateConvoAITokenOptions{
+	// RTC + RTM only: the client joins the channel and reads agent events over RTM,
+	// but this token cannot call the Conversational AI REST API.
+	token, err := agentkit.GenerateClientToken(agentkit.GenerateClientTokenOptions{
 		AppID:          s.appID,
 		AppCertificate: s.certificate,
 		ChannelName:    channelName,
-		UID:            userUID,
+		UID:            strconv.Itoa(userUID),
 		TokenExpire:    expiry,
 	})
 	if err != nil {
@@ -131,18 +173,8 @@ func (s *agentService) start(channelName string, agentUID, userUID int) (*startA
 		return nil, errors.New("user_uid is required and cannot be empty")
 	}
 
-	expiresIn, err := agentkit.ExpiresInHours(1)
-	if err != nil {
-		return nil, fmt.Errorf("resolve session expiry: %w", err)
-	}
-
-	enableRTM := true
-	enableTools := true
-	enableErrorMessage := true
-	enableMetrics := true
-	dataChannel := agentkit.ParametersDataChannel("rtm")
-	enableStringUID := false
 	idleTimeout := 30
+	maxDuration := 3600 // hard stop after one hour (seconds)
 	speechThreshold := 0.5
 	endOfSpeechMode := agentkit.EndOfSpeechMode("vad")
 	interruptDurationMs := 160
@@ -173,17 +205,8 @@ func (s *agentService) start(channelName string, agentUID, userUID int) (*startA
 				},
 			},
 		}),
-		agentkit.WithAdvancedFeatures(&agentkit.AdvancedFeatures{
-			EnableRtm:   &enableRTM,
-			EnableTools: &enableTools,
-		}),
-		agentkit.WithParameters(&agentkit.SessionParams{
-			DataChannel:        &dataChannel,
-			EnableErrorMessage: &enableErrorMessage,
-			EnableMetrics:      &enableMetrics,
-		}),
-		// web client → ultra-low-latency chorus profile
-		agentkit.WithAudioScenario(agentkit.ParametersAudioScenario("chorus")),
+		// No RTM or data-channel switches: v3 sessions always deliver transcripts
+		// and agent state to the client over RTM.
 	).
 		WithLlm(vendors.NewOpenAI(vendors.OpenAIOptions{
 			Model:           "gpt-4o-mini",
@@ -203,18 +226,20 @@ func (s *agentService) start(channelName string, agentUID, userUID int) (*startA
 			VoiceID: "English_captivating_female1",
 		}))
 
-	session := agent.CreateSession(agentkit.CreateSessionOptions{
-		Channel:         channelName,
-		AgentUID:        strconv.Itoa(agentUID),
-		RemoteUIDs:      []string{strconv.Itoa(userUID)},
-		EnableStringUID: &enableStringUID,
-		IdleTimeout:     &idleTimeout,
-		ExpiresIn:       expiresIn,
+	// An ephemeral session runs this configuration once without saving it.
+	session := agent.CreateEphemeralSession(agentkit.CreateSessionOptions{
+		Channel:       channelName,
+		AgentUID:      strconv.Itoa(agentUID),
+		RemoteUIDs:    []string{strconv.Itoa(userUID)},
+		IdleTimeout:   &idleTimeout,
+		MaxDuration:   &maxDuration,
+		AudioScenario: "chorus", // web client → ultra-low-latency chorus profile
 	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
+	// Start returns the session ID, which /stopAgent needs.
 	agentID, err := session.Start(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("start agent: %w", err)
@@ -256,7 +281,7 @@ func (s *agentService) stop(agentID string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	if err := s.stopClient.StopAgent(ctx, agentID); err != nil {
+	if err := s.stopClient.Stop(ctx, agentID); err != nil {
 		return fmt.Errorf("stop agent: %w", err)
 	}
 

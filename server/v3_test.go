@@ -1,0 +1,187 @@
+package main
+
+import (
+	"bytes"
+	"compress/zlib"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/AgoraIO/agora-agents-go/v2/core"
+)
+
+// tokenServices maps AccessToken2 service type to account (RTC = 1, RTM = 2, ConvoAI = 9).
+func tokenServices(t *testing.T, token string) map[uint16]string {
+	t.Helper()
+	if !strings.HasPrefix(token, "007") {
+		t.Fatalf("expected an AccessToken2 token, got %q", token)
+	}
+	compressed, err := base64.StdEncoding.DecodeString(token[3:])
+	if err != nil {
+		t.Fatalf("decode token: %v", err)
+	}
+	reader, err := zlib.NewReader(bytes.NewReader(compressed))
+	if err != nil {
+		t.Fatalf("inflate token: %v", err)
+	}
+	data, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatalf("inflate token: %v", err)
+	}
+	offset := 0
+	u16 := func() uint16 {
+		value := binary.LittleEndian.Uint16(data[offset:])
+		offset += 2
+		return value
+	}
+	raw := func() []byte {
+		size := int(u16())
+		offset += size
+		return data[offset-size : offset]
+	}
+	raw()        // signature
+	raw()        // app ID
+	offset += 12 // issued, expiry, salt
+	services := map[uint16]string{}
+	for count := u16(); count > 0; count-- {
+		serviceType := u16()
+		offset += 6 * int(u16()) // uint16 key + uint32 expiry per privilege
+		if serviceType == 1 {
+			raw() // channel
+		}
+		account := ""
+		if serviceType == 1 || serviceType == 2 {
+			account = string(raw())
+		}
+		services[serviceType] = account
+	}
+	return services
+}
+
+func TestGenerateConfigTokenIsRTCAndRTMOnly(t *testing.T) {
+	service := &agentService{
+		appID:       "0123456789abcdef0123456789abcdef",
+		certificate: "fedcba9876543210fedcba9876543210",
+	}
+	config, err := service.generateConfig("room", 4321)
+	if err != nil {
+		t.Fatalf("generateConfig returned error: %v", err)
+	}
+	got := tokenServices(t, config.Token)
+	// The client token must not carry the ConvoAI service (9), which authenticates REST calls.
+	if len(got) != 2 || got[1] != "4321" || got[2] != "4321" {
+		t.Fatalf("expected RTC and RTM services for 4321 only, got %v", got)
+	}
+}
+
+func TestSessionAlreadyStopped(t *testing.T) {
+	apiError := func(status int, body string) error {
+		return core.NewAPIError(status, http.Header{}, errors.New(body))
+	}
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"not found", apiError(http.StatusNotFound, `{"reason":"TaskNotFound"}`), true},
+		{"not running", apiError(http.StatusConflict, `{"reason":"TaskNotRunning"}`), true},
+		{"stopping", apiError(http.StatusConflict, `{"reason":"TaskConflict"}`), true},
+		{"other conflict", apiError(http.StatusConflict, `{"reason":"IdempotencyKeyConflict"}`), false},
+		{"server error", apiError(http.StatusInternalServerError, `{"reason":"InternalError"}`), false},
+		{"transport error", errors.New("connection reset"), false},
+		{"nil", nil, false},
+	}
+	for _, tc := range cases {
+		if got := sessionAlreadyStopped(tc.err); got != tc.want {
+			t.Errorf("%s: sessionAlreadyStopped = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// TestStartAndStopUseEphemeralSessionAPI runs the real SDK against a local Platform API stub.
+func TestStartAndStopUseEphemeralSessionAPI(t *testing.T) {
+	var mu sync.Mutex
+	requests := map[string]map[string]any{}
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		requests[r.Method+" "+r.URL.Path] = body
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/stop") {
+			if strings.Contains(r.URL.Path, "/gone/") {
+				w.WriteHeader(http.StatusConflict)
+				_, _ = w.Write([]byte(`{"reason":"TaskNotRunning"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"agent_session_id":"sess-1","status":"STARTING","create_ts":1}`))
+	}))
+	defer stub.Close()
+
+	t.Setenv("AGORA_AGENTS_V3_BASE_URL", stub.URL)
+	t.Setenv("AGORA_APP_ID", "0123456789abcdef0123456789abcdef")
+	t.Setenv("AGORA_APP_CERTIFICATE", "fedcba9876543210fedcba9876543210")
+	service, err := newAgentService()
+	if err != nil {
+		t.Fatalf("newAgentService returned error: %v", err)
+	}
+
+	result, err := service.start("room", 111, 222)
+	if err != nil {
+		t.Fatalf("start returned error: %v", err)
+	}
+	if result.AgentID != "sess-1" {
+		t.Fatalf("expected session ID sess-1, got %q", result.AgentID)
+	}
+
+	prefix := "POST /conversational-ai/v1/projects/0123456789abcdef0123456789abcdef/sessions"
+	body, ok := requests[prefix+"/ephemeral"]
+	if !ok {
+		t.Fatalf("expected an ephemeral session start, got %v", keys(requests))
+	}
+	transport, _ := body["transport"].(map[string]any)
+	if transport["channel"] != "room" || transport["uid"] != "111" || transport["audio_scenario"] != "chorus" {
+		t.Fatalf("unexpected transport: %v", transport)
+	}
+	if subscribers, _ := transport["subscribe_uids"].([]any); len(subscribers) != 1 || subscribers[0] != "222" {
+		t.Fatalf("expected subscribe_uids [222], got %v", transport["subscribe_uids"])
+	}
+	agentToken, _ := transport["token"].(string)
+	if services := tokenServices(t, agentToken); len(services) != 3 || services[2] != "111" {
+		t.Fatalf("expected an RTC + RTM + ConvoAI agent token for 111, got %v", services)
+	}
+	lifecycle, _ := body["lifecycle"].(map[string]any)
+	if lifecycle["idle_timeout_ms"] != float64(30000) || lifecycle["max_duration_ms"] != float64(3600000) {
+		t.Fatalf("unexpected lifecycle: %v", lifecycle)
+	}
+
+	if err := service.stop("sess-1"); err != nil {
+		t.Fatalf("stop returned error: %v", err)
+	}
+	if _, ok := requests[prefix+"/sess-1/stop"]; !ok {
+		t.Fatalf("expected a session stop, got %v", keys(requests))
+	}
+	// A session this process never started, already stopped server-side, still stops cleanly.
+	if err := service.stop("gone"); err != nil {
+		t.Fatalf("stop of a finished session returned error: %v", err)
+	}
+}
+
+func keys(m map[string]map[string]any) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}

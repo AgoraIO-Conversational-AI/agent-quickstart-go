@@ -1,7 +1,7 @@
 github.com/AgoraIO-Community/go-tokenbuilder v1.5.0 h1:gyotOgbd5lv6xxpw2TgJfrEO/ah1LmOGLC39X1fD29U=
 github.com/AgoraIO-Community/go-tokenbuilder v1.5.0/go.mod h1:xqPdaiFG00M1hNN/CCYh8j+NTmkiJsQtqYdf4YAlncA=
-github.com/AgoraIO/agora-agents-go/v2 v2.13.1-0.20261029153136-c6d81a2b9201 h1:6ydy+U4xFCp3FAfiWmLDIvjcW/4rcALQ6gu/9xVA73U=
-github.com/AgoraIO/agora-agents-go/v2 v2.13.1-0.20261029153136-c6d81a2b9201/go.mod h1:NijFdWu9pz9NVQm4vwl1fZsrIXbpJc+u1+KmpADIgnU=
+github.com/AgoraIO/agora-agents-go/v2 v2.13.1-0.20261104103127-40535e21addc h1:rXiYUlyaJ92z2a6y11QnZ4ffXs2RF8ENM1SfVUkNgTU=
+github.com/AgoraIO/agora-agents-go/v2 v2.13.1-0.20261104103127-40535e21addc/go.mod h1:NijFdWu9pz9NVQm4vwl1fZsrIXbpJc+u1+KmpADIgnU=
 github.com/bytedance/sonic v1.14.0 h1:/OfKt8HFw0kh2rj8N0F6C/qPGRESq0BbaNZgcNXXzQQ=
 github.com/bytedance/sonic v1.14.0/go.mod h1:WoEbx8WTcFJfzCe0hbmyTGrfjt8PzNEBdxlNUO24NhA=
 github.com/bytedance/sonic/loader v0.3.0 h1:dskwH8edlzNMctoruo8FPTJDF3vLtDT0sXZwvZJyqeA=

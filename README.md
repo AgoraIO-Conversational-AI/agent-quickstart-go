@@ -6,7 +6,7 @@
 
 Build a production-style voice agent with a Next.js web client and a Go backend (Gin + Agora Agent Server SDK). Includes transcript + state updates over RTM and managed STT/LLM/TTS defaults.
 
-> **v3 preview branch.** This branch starts agents with the Agents v3 session API preview, which is **US-only** for now (the server uses `option.AreaUS`). `server/go.mod` pins a pre-release build of `github.com/AgoraIO/agora-agents-go/v2` (`v2.13.1-0.20261104103127-40535e21addc`, the commit that adds `GenerateClientToken`) and will move to a tagged release once one is published. On v3 sessions RTM is the only data channel; agent metrics and error events are not delivered in this preview.
+> **v3 preview branch.** This branch starts agents with the Agents v3 session API preview, which is **US-only** for now (the server uses `option.AreaUS`). `server/go.mod` pins a pre-release build of `github.com/AgoraIO/agora-agents-go/v2` (`v2.13.1-0.20261104164507-b080b4dd10cd`, the commit that adds `GenerateClientToken`) and will move to a tagged release once one is published. On v3 sessions RTM is the only data channel; agent metrics and error events are not delivered in this preview.
 
 ## Prerequisites
 

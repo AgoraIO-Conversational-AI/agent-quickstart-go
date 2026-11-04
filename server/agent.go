@@ -99,11 +99,13 @@ func (s *agentService) generateConfig(channel string, uid int) (*configData, err
 		return nil, fmt.Errorf("resolve token expiry: %w", err)
 	}
 
-	token, err := agentkit.GenerateConvoAIToken(agentkit.GenerateConvoAITokenOptions{
+	// RTC + RTM only: the client joins the channel and reads agent events over RTM,
+	// but this token cannot call the Conversational AI REST API.
+	token, err := agentkit.GenerateClientToken(agentkit.GenerateClientTokenOptions{
 		AppID:          s.appID,
 		AppCertificate: s.certificate,
 		ChannelName:    channelName,
-		UID:            userUID,
+		UID:            strconv.Itoa(userUID),
 		TokenExpire:    expiry,
 	})
 	if err != nil {

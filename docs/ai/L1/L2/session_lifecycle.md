@@ -45,6 +45,8 @@ ConversationComponent.tsx
                   MESSAGE_ERROR, MESSAGE_SAL_STATUS, AGENT_ERROR
 ```
 
+On v3 sessions RTM is the only data channel (always on, server-selected), so transcripts and agent state arrive over RTM. The v3 preview does not deliver agent metrics or error events; the `AGENT_METRICS` and `MESSAGE_ERROR` listeners stay registered but are not expected to fire.
+
 ## Why `getConfig` and `startAgent` Run in Parallel
 
 `startAgent` does not need RTM to be live; it only needs the channel name and UIDs. Running it alongside RTM login shaves ~200ms off perceived start latency. If `startAgent` fails (e.g. backend transient), `LandingPage` logs but continues — the user can still see RTC join and may retry from the UI.

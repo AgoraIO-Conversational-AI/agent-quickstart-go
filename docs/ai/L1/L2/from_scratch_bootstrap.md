@@ -28,9 +28,9 @@ Implement these pieces in order:
 1. Create a pnpm workspace with `client` as a workspace member and root Make targets that orchestrate backend, frontend, setup, doctor, verify, and clean tasks.
 2. Create `server/` as a Go 1.23+ module with Gin, gin-contrib CORS, godotenv, and `github.com/AgoraIO/agora-agents-go/v2`.
 3. Add `server/.env.example` with `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`, and optional `PORT`.
-4. Implement `server/agent.go` with `agentService` that reads env once, constructs `agentkit.AgoraClient`, generates one-hour RTC+RTM ConvoAI tokens, builds managed `DeepgramSTT`, `OpenAI`, and `MiniMaxTTS` agents, starts sessions, stores sessions by `agent_id`, and stops by active session or SDK fallback.
+4. Implement `server/agent.go` with `agentService` that reads env once, constructs `agentkit.AgoraClient` with `option.AreaUS` (the v3 session API preview is US-only), generates one-hour RTC + RTM client tokens (no ConvoAI service), builds managed `DeepgramSTT`, `OpenAI`, and `MiniMaxTTS` agents, starts them with `agent.CreateEphemeralSession` (`IdleTimeout: 30`, `MaxDuration: 3600`, `AudioScenario: "chorus"`, no `ExpiresIn`), stores sessions by the returned session ID (`agent_id`), and stops by active session or `client.V3.Sessions.Stop` fallback, treating 404 and 409 `TaskNotRunning` / `TaskConflict` as already stopped.
 5. Implement `server/main.go` with `GET /get_config`, `POST /startAgent`, and `POST /stopAgent`; load `.env` from the `server/` working directory.
-6. In `GET /get_config`, replace missing, zero, or negative UIDs with a generated non-zero UID, generate a one-hour token with `agentkit.GenerateConvoAIToken`, and return `{ app_id, token, uid, channel_name, agent_uid }`.
+6. In `GET /get_config`, replace missing, zero, or negative UIDs with a generated non-zero UID, generate a one-hour RTC + RTM token with `agentkit.GenerateClientToken`, and return `{ app_id, token, uid, channel_name, agent_uid }`.
 7. Create a Next.js App Router web app under `client/` with React, TypeScript, Tailwind, `agora-rtc-react`, `agora-rtm`, `agora-agent-client-toolkit`, and `agora-agent-uikit`.
 8. Implement `client/next.config.ts` rewrites for `/api/get_config`, `/api/startAgent`, and `/api/stopAgent` to `${AGENT_BACKEND_URL}/...`; return no rewrites when the env var is missing.
 9. Implement `client/src/services/api.ts` as the only browser API facade for `getConfig`, `startAgent`, and `stopAgent`.
@@ -45,12 +45,12 @@ Implement these pieces in order:
 - Do not add Next Route Handlers or `client/proxy.ts` for agent or token logic.
 - `AGORA_APP_CERTIFICATE` and BYOK provider keys never enter `client/`.
 - `AGENT_BACKEND_URL` is a Next server-time env var, not a `NEXT_PUBLIC_*` value.
-- Token generation produces a token usable for both RTC and RTM.
+- Token generation produces a token usable for both RTC and RTM, and only those: tokens returned to clients never carry the ConvoAI service, so they cannot call the Conversational AI REST API.
 - RTM login identity must match the token subject; renewal uses separate RTC and RTM `getConfig` calls when UIDs differ.
 - `agentService.sessions` is process-local; production multi-instance deployments need external lifecycle state or a stateless stop strategy.
 - `useJoin`, `useLocalMicrophoneTrack`, and `usePublish` own normal mount/unmount lifecycle cleanup.
 - Transcript normalization remaps toolkit `uid="0"` before rendering.
-- `AdvancedFeatures.EnableRtm`, `SessionParams.DataChannel="rtm"`, `EnableErrorMessage`, and `EnableMetrics` stay enabled for transcript/state/metrics delivery.
+- Do not set RTM, data-channel, metrics, or error-message switches: v3 rejects them. RTM is the only data channel and is always on, delivering transcripts and agent state; agent metrics and error events are not delivered in the v3 preview.
 
 ## Official Reference Links
 

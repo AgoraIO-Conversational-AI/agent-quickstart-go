@@ -50,7 +50,7 @@ If RTC's `client.uid` is `0` (never reported), the handler skips. Swapping the t
 
 ## One Token String, Concrete UID
 
-The quickstart deliberately uses `GenerateConvoAIToken` for both RTC and RTM to keep setup simple. That only works after the backend has resolved a concrete user UID. Do not pass `0` through to RTM login or RTM renewal.
+The quickstart deliberately uses one `GenerateClientToken` string for both RTC and RTM to keep setup simple. It carries no ConvoAI service, so it cannot call the Conversational AI REST API; keep it that way. That only works after the backend has resolved a concrete user UID. Do not pass `0` through to RTM login or RTM renewal.
 
 ## CORS Is Wide Open
 
@@ -74,11 +74,19 @@ The repo's git history is short and entirely human-authored. Keep it that way â€
 
 ## Server-Side Agent Flags
 
-RTM delivery, tool enablement, error messages, and data channel settings belong in `server/agent.go`. The browser only consumes the resulting events; it should not invent server-side agent parameters.
+Agent settings belong in `server/agent.go`; the browser only consumes the resulting events and should not invent server-side agent parameters. On v3 sessions there are no RTM, data-channel, metrics, or error-message switches: the API rejects them, and RTM is always the data channel (server-selected). Agent metrics and error events are not delivered in this preview.
+
+## v3 Preview Session Limits
+
+- The session API preview is US-only; the client is built with `option.AreaUS`.
+- `CreateEphemeralSession` rejects `ExpiresIn`; use `MaxDuration`.
+- `session.Start` returns a session ID (returned as `agent_id`); stop falls back to `client.V3.Sessions.Stop`, which treats 404 and 409 `TaskNotRunning` / `TaskConflict` as already stopped.
+- Interrupt, speak, and think are not available on Platform sessions.
+- `server/go.mod` pins a pre-release SDK pseudo-version (`v2.13.1-0.20261104103127-40535e21addc`, the commit adding `GenerateClientToken`). Move to the tagged release once it is published.
 
 ## Toolkit 2.10.0 Migration
 
-Pass `rtmEngine` directly to `AgoraVoiceAI.init`; the nested `rtmConfig` is no longer supported. UIKit 1.1.0 declares an optional Toolkit ^1.2.0 peer, while this workspace resolves Toolkit 2.10.0. Validate transcript, agent state, metrics, and teardown in a real call before shipping.
+Pass `rtmEngine` directly to `AgoraVoiceAI.init`; the nested `rtmConfig` is no longer supported. UIKit 1.1.0 declares an optional Toolkit ^1.2.0 peer, while this workspace resolves Toolkit 2.10.0. Validate transcript, agent state, and teardown in a real call before shipping (metrics are not delivered on v3 preview sessions).
 
 ## Related Deep Dives
 

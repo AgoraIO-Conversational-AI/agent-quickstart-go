@@ -60,6 +60,7 @@ server/                   # Go (Gin) backend
   main.go                 # newRouter(), CORS, env loading, route registration
   agent.go                # agentService, generateConfig, start, stop, helpers
   main_test.go            # Go unit tests covering routes + agentService
+  v3_test.go              # Client-token services, sessionAlreadyStopped, start/stop vs a local Platform API stub
   cmd/fake-server/
     main.go               # Fake /get_config/startAgent/stopAgent for smoke tests
   .env.example            # AGORA_APP_ID, AGORA_APP_CERTIFICATE, PORT
@@ -74,7 +75,7 @@ server/                   # Go (Gin) backend
 | `client/next.config.ts`                             | Rewrites `/api/*` to `${AGENT_BACKEND_URL}/...` when env is set.         |
 | `client/src/services/api.ts`                        | Browser API client: `getConfig`, `startAgent`, `stopAgent`.              |
 | `client/src/components/LandingPage.tsx`             | Session bootstrap, RTM login, renewal handler, provider wiring.          |
-| `client/src/components/ConversationComponent.tsx`   | RTC join, `AgoraVoiceAI` init, transcript/state/metrics, mic UI.         |
+| `client/src/components/ConversationComponent.tsx`   | RTC join, `AgoraVoiceAI` init, transcript/state/metrics, mic UI (metrics not delivered on v3 preview sessions). |
 | `client/src/lib/conversation.ts`                    | `normalizeTranscript` (uid `"0"` remap), visualizer state mapping.       |
 | `client/scripts/verify-api-contracts.ts`            | Asserts no `app/api` route handlers + browser-side fetch shapes.         |
 | `client/scripts/verify-local-proxy.ts`              | Smoke test: fake server + Next rewrites round-trip.                      |
@@ -83,6 +84,7 @@ server/                   # Go (Gin) backend
 | `server/agent.go`                                   | `agentService` (real SDK calls), config + lifecycle.                     |
 | `server/cmd/fake-server/main.go`                    | In-process stand-in for the real backend during verification.            |
 | `server/main_test.go`                               | `go test ./...` coverage for routes + helpers.                           |
+| `server/v3_test.go`                                 | v3 checks: RTC+RTM-only client token, stop error mapping, ephemeral start/stop against a stub (`AGORA_AGENTS_V3_BASE_URL`). |
 
 ## Module Boundaries
 

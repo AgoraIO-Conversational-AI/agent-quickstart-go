@@ -24,7 +24,8 @@ The sections below (Start Here, Patterns, Anti-Patterns, etc.) remain the canoni
 - Frontend: Next.js 16, React 19, TypeScript, Tailwind CSS, `agora-rtc-react`, `agora-rtm`, `agora-agent-client-toolkit`, and `agora-agent-uikit`
 - Backend: Go + Gin in `server`
 - Web API facade: Next rewrites in `client/next.config.ts`
-- Auth: Token007 generated from `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE`
+- Auth: Token007 generated from `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE`; client tokens are RTC + RTM only (`agentkit.GenerateClientToken`, no ConvoAI service)
+- Agent sessions: ephemeral v3 sessions (`agent.CreateEphemeralSession`, US-only preview) on a pre-release `agora-agents-go` pseudo-version pinned in `server/go.mod` until a tagged release ships
 - Default agent config: managed Deepgram STT, OpenAI LLM, and MiniMax TTS
 
 ## Supported Modes
@@ -63,6 +64,8 @@ The sections below (Start Here, Patterns, Anti-Patterns, etc.) remain the canoni
 
 - Keep the web client calling `/api/*`; hide backend placement behind Next routing.
 - Keep token expiry and renewal behavior aligned between frontend expectations and the Go backend.
+- Keep tokens returned to clients RTC + RTM only; ConvoAI-service tokens stay server-side.
+- Do not add RTM, data-channel, metrics, or error-message switches to the agent; v3 sessions reject them and always use RTM.
 - Keep RTC client creation StrictMode-safe.
 - Keep transcript speaker mapping based on actual UIDs, not heuristics.
 - Keep managed-provider defaults unless a change intentionally adds a custom provider path.

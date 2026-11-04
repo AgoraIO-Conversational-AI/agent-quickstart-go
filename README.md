@@ -6,6 +6,8 @@
 
 Build a production-style voice agent with a Next.js web client and a Go backend (Gin + Agora Agent Server SDK). Includes transcript + state updates over RTM and managed STT/LLM/TTS defaults.
 
+> **v3 preview branch.** This branch starts agents with the Agents v3 session API preview, which is **US-only** for now (the server uses `option.AreaUS`). `server/go.mod` pins a pre-release build of `github.com/AgoraIO/agora-agents-go/v2` (`v2.13.1-0.20261104103127-40535e21addc`, the commit that adds `GenerateClientToken`) and will move to a tagged release once one is published. On v3 sessions RTM is the only data channel; agent metrics and error events are not delivered in this preview.
+
 ## Prerequisites
 
 - Go 1.23+
@@ -133,14 +135,14 @@ The browser always calls Next `/api/*` paths. In local and deployed modes those 
 - `client/` Next.js client with voice conversation UI
 - `server/` Gin backend using official Agora Agent Server SDK for Go
 - stable `/api/get_config`, `/api/startAgent`, `/api/stopAgent` browser contract
-- combined RTC + RTM token generation from `AGORA_APP_ID` + `AGORA_APP_CERTIFICATE`
+- combined RTC + RTM client token generation from `AGORA_APP_ID` + `AGORA_APP_CERTIFICATE` (no ConvoAI service, so the browser token cannot call the Conversational AI REST API)
 
 ## How It Works
 
 1. Browser requests config from `/api/get_config`.
 2. Backend returns app ID, channel, user UID, agent UID, and token.
 3. Browser joins RTC/RTM and streams audio.
-4. Browser calls `/api/startAgent`; backend starts the cloud agent session.
+4. Browser calls `/api/startAgent`; backend starts an ephemeral v3 agent session and returns its session ID as `agent_id`.
 5. Browser receives transcript/state updates; `/api/stopAgent` ends the session.
 
 ## Repo Map

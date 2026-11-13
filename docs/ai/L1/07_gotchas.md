@@ -82,7 +82,7 @@ Agent settings belong in `server/agent.go`; the browser only consumes the result
 - `CreateEphemeralSession` rejects `ExpiresIn`; use `MaxDuration`.
 - `session.Start` returns a session ID (returned as `agent_id`); stop falls back to `client.V3.Sessions.Stop`, which treats 404 and 409 `TaskNotRunning` / `TaskConflict` as already stopped.
 - Interrupt, speak, and think are not available on Platform sessions.
-- `server/go.mod` pins a pre-release SDK pseudo-version (`v2.13.1-0.20261104164507-b080b4dd10cd`, the commit adding `GenerateClientToken`). Move to the tagged release once it is published.
+- `server/go.mod` pins the v3 preview (alpha.4) by pseudo-version (`v2.13.1-0.20261106151340-2d48a391639b`, the head of `feat/v3-api-preview`), because the Go preview is not tagged. `go get -u` would move it to the stable v2 line, which has no v3 sessions.
 
 ## Toolkit 2.10.0 Migration
 

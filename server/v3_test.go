@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"compress/zlib"
+	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/AgoraIO/agora-agents-go/v2/core"
@@ -137,6 +139,10 @@ func TestStartAndStopUseEphemeralSessionAPI(t *testing.T) {
 		t.Fatalf("newAgentService returned error: %v", err)
 	}
 
+	t.Setenv("AGORA_SAVED_AGENT_ID", " ")
+	if err := service.configureSavedAgent(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	result, err := service.start("room", 111, 222)
 	if err != nil {
 		t.Fatalf("start returned error: %v", err)
@@ -198,4 +204,71 @@ func keys(m map[string]map[string]any) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+func TestSaveOnceAndReuseSavedAgent(t *testing.T) {
+	const app = "0123456789abcdef0123456789abcdef"
+	const prefix = "/conversational-ai/v1/projects/" + app
+	var saves, loads, starts atomic.Int32
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		var body map[string]any
+		if r.Method == http.MethodPost {
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+		}
+		switch r.Method + " " + r.URL.Path {
+		case "POST " + prefix + "/agents":
+			saves.Add(1)
+			if body["agent_name"] != "Ada" || body["instructions"] != adaPrompt || body["pipeline"] == nil || body["transport"] != nil {
+				t.Error("expected reusable Ada configuration")
+			}
+			w.WriteHeader(http.StatusCreated)
+		case "GET " + prefix + "/agents/ada-id":
+			loads.Add(1)
+		case "POST " + prefix + "/sessions":
+			starts.Add(1)
+			transport, _ := body["transport"].(map[string]any)
+			if body["agent_id"] != "ada-id" || body["agent"] != nil || transport["type"] != "rtc" || transport["channel"] != "room" || transport["token"] == nil || body["lifecycle"] == nil {
+				t.Error("expected saved ID and RTC settings")
+			}
+			_, _ = io.WriteString(w, `{"agent_session_id":"session-id","status":"running","create_ts":1}`)
+			return
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(400)
+			return
+		}
+		_, _ = io.WriteString(w, `{"agent_id":"ada-id","agent_name":"Ada","create_ts":1,"update_ts":1}`)
+	}))
+	defer stub.Close()
+	t.Setenv("AGORA_AGENTS_V3_BASE_URL", stub.URL)
+	t.Setenv("AGORA_APP_ID", app)
+	t.Setenv("AGORA_APP_CERTIFICATE", "fedcba9876543210fedcba9876543210")
+	service, err := newAgentService()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	id, err := service.saveAda(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGORA_SAVED_AGENT_ID", id)
+	if err := service.configureSavedAgent(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		session, err := service.start("room", 111+i, 222)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if session.AgentID != "session-id" {
+			t.Error("expected session ID")
+		}
+	}
+	if saves.Load() != 1 || loads.Load() != 1 || starts.Load() != 2 {
+		t.Fatal("expected one save, one startup lookup and two session starts")
+	}
 }

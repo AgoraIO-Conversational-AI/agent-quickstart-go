@@ -34,6 +34,7 @@ type agentService struct {
 	certificate   string
 	greeting      string
 	sessionClient *agentkit.AgoraClient
+	savedAgent    *agentkit.SavedAgent
 	stopClient    agentStopper
 
 	mu       sync.Mutex
@@ -161,21 +162,8 @@ func (s *agentService) generateConfig(channel string, uid int) (*configData, err
 	}, nil
 }
 
-func (s *agentService) start(channelName string, agentUID, userUID int) (*startAgentResult, error) {
-	channelName = strings.TrimSpace(channelName)
-	if channelName == "" {
-		return nil, errors.New("channel_name is required and cannot be empty")
-	}
-	if agentUID <= 0 {
-		return nil, errors.New("agent_uid is required and cannot be empty")
-	}
-	if userUID <= 0 {
-		return nil, errors.New("user_uid is required and cannot be empty")
-	}
-
-	idleTimeout := 30
-	maxDuration := 3600 // hard stop after one hour (seconds)
-	agent := agentkit.NewAgent(
+func (s *agentService) ada() *agentkit.Agent {
+	return agentkit.NewAgent(
 		s.sessionClient,
 		agentkit.WithInstructions(adaPrompt),
 		agentkit.WithGreeting(s.greeting),
@@ -208,16 +196,61 @@ func (s *agentService) start(channelName string, agentUID, userUID int) (*startA
 			Model:   "speech_2_6_turbo",
 			VoiceID: "English_captivating_female1",
 		}))
+}
 
-	// An ephemeral session runs this configuration once without saving it.
-	session := agent.CreateSession(agentkit.CreateSessionOptions{
+// configureSavedAgent runs once before the server accepts requests.
+func (s *agentService) configureSavedAgent(ctx context.Context) error {
+	id := strings.TrimSpace(os.Getenv("AGORA_SAVED_AGENT_ID"))
+	if id == "" {
+		return nil
+	}
+	agent, err := agentkit.GetSavedAgent(ctx, s.sessionClient, id)
+	if err != nil {
+		return fmt.Errorf("load AGORA_SAVED_AGENT_ID: %w", err)
+	}
+	s.savedAgent = agent
+	return nil
+}
+
+func (s *agentService) saveAda(ctx context.Context) (string, error) {
+	saved, err := s.ada().Save(ctx, agentkit.SaveOptions{Name: "Ada"})
+	if err != nil {
+		return "", err
+	}
+	if saved.ID == "" {
+		return "", errors.New("save returned no agent ID")
+	}
+	return saved.ID, nil
+}
+
+func (s *agentService) start(channelName string, agentUID, userUID int) (*startAgentResult, error) {
+	channelName = strings.TrimSpace(channelName)
+	if channelName == "" {
+		return nil, errors.New("channel_name is required and cannot be empty")
+	}
+	if agentUID <= 0 {
+		return nil, errors.New("agent_uid is required and cannot be empty")
+	}
+	if userUID <= 0 {
+		return nil, errors.New("user_uid is required and cannot be empty")
+	}
+
+	idleTimeout := 30
+	maxDuration := 3600 // hard stop after one hour (seconds)
+	opts := agentkit.CreateSessionOptions{
 		Channel:       channelName,
 		AgentUID:      strconv.Itoa(agentUID),
 		RemoteUIDs:    []string{strconv.Itoa(userUID)},
 		IdleTimeout:   &idleTimeout,
 		MaxDuration:   &maxDuration,
 		AudioScenario: "chorus", // web client → ultra-low-latency chorus profile
-	})
+	}
+	var session *agentkit.AgentSession
+	if s.savedAgent != nil {
+		session = s.savedAgent.CreateSession(opts)
+	} else {
+		session = s.ada().CreateSession(opts)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

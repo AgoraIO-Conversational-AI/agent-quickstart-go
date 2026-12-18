@@ -69,6 +69,7 @@ Example:
 ```bash
 AGORA_APP_ID=your_agora_app_id
 AGORA_APP_CERTIFICATE=your_agora_app_certificate
+AGORA_SAVED_AGENT_ID=
 PORT=8000
 ```
 
@@ -103,7 +104,7 @@ agora quickstart env write .
 
 `/get_config` returns a one-hour combined RTC + RTM token minted with `agentkit.GenerateClientToken`. It carries no ConvoAI service, so it cannot call the Conversational AI REST API; ConvoAI-service tokens stay server-side.
 
-`/startAgent` starts an ephemeral v3 session (`agent.CreateSession`: unsaved config, `IdleTimeout` 30 s, `MaxDuration` 3600 s, `AudioScenario` `"chorus"`) and returns the session ID as `agent_id`. `/stopAgent` stops the in-memory session, or falls back to `client.Sessions.Stop`; 404 and 409 `TaskNotRunning` / `TaskConflict` count as already stopped. RTM is the only data channel on v3 sessions; agent metrics and error events are not delivered in this preview, and interrupt / speak / think are not available on Platform sessions.
+By default, `/startAgent` starts an ephemeral v3 session (`agent.CreateSession`: unsaved config, `IdleTimeout` 30 s, `MaxDuration` 3600 s, `AudioScenario` `"chorus"`) and returns the session ID as `agent_id`. `/stopAgent` stops the in-memory session, or falls back to `client.Sessions.Stop`; 404 and 409 `TaskNotRunning` / `TaskConflict` count as already stopped. RTM is the only data channel on v3 sessions; agent metrics and error events are not delivered in this preview, and interrupt / speak / think are not available on Platform sessions.
 
 The backend uses the same managed provider chain as the web deployment path: Deepgram `nova-3`, OpenAI `gpt-4o-mini`, and MiniMax `speech_2_6_turbo`.
 
@@ -142,3 +143,10 @@ make verify-local-go
 - Local full-stack mode: Next rewrites proxy here through `AGENT_BACKEND_URL`
 - Deployment mode: deploy this service separately and point the Next app's `AGENT_BACKEND_URL` at it
 - This backend uses Gin plus the official Go Agent Server SDK, not a hand-written direct REST client
+
+### Optional saved agent
+
+Run `go run . -save-agent` once in this directory to create Ada. Put the printed
+`AGORA_SAVED_AGENT_ID` assignment in `.env` and restart. The server fetches
+the saved agent at startup and uses its ID on each RTC session start.
+See [saved agent setup](../README.md#reuse-a-saved-rtc-agent).

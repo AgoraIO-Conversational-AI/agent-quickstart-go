@@ -15,37 +15,26 @@ agent := agentkit.NewAgent(
     s.sessionClient,
     agentkit.WithInstructions(adaPrompt),
     agentkit.WithGreeting(s.greeting),
-    agentkit.WithFailureMessage("Please wait a moment."),
-    agentkit.WithMaxHistory(50),
     agentkit.WithTurnDetectionConfig(&agentkit.TurnDetectionConfig{
-        Config: &agentkit.TurnDetectionNestedConfig{
-            SpeechThreshold: float64Ptr(0.5),
-            StartOfSpeech: &agentkit.StartOfSpeechConfig{
-                Mode: agentkit.StartOfSpeechMode("vad"),
-                VadConfig: &agentkit.StartOfSpeechVadConfig{
-                    InterruptDurationMs: intPtr(160),
-                    PrefixPaddingMs:     intPtr(300),
-                },
-            },
-            EndOfSpeech: &agentkit.EndOfSpeechConfig{
-                Mode: &endOfSpeechMode,   // agentkit.EndOfSpeechMode("vad")
-                VadConfig: &agentkit.EndOfSpeechVadConfig{
-                    SilenceDurationMs: intPtr(480),
-                },
-            },
+        SpeechThreshold: float64Ptr(0.5),
+        StartOfSpeech: &agentkit.StartOfSpeechConfig{
+            Type:                "vad",
+            InterruptDurationMs: intPtr(160),
+            PrefixPaddingMs:     intPtr(300),
+        },
+        EndOfSpeech: &agentkit.EndOfSpeechConfig{
+            Type:              "vad",
+            SilenceDurationMs: intPtr(480),
         },
     }),
-    // No RTM or data-channel switches: v3 sessions always deliver transcripts
-    // and agent state to the client over RTM.
 ).
     WithLlm(vendors.NewOpenAI(vendors.OpenAIOptions{
-        Model:           "gpt-4o-mini",
-        GreetingMessage: s.greeting,
-        FailureMessage:  "Please wait a moment.",
-        MaxHistory:      intPtr(15),
-        MaxTokens:       intPtr(1024),
-        Temperature:     float64Ptr(0.7),
-        TopP:            float64Ptr(0.95),
+        Model:          "gpt-4o-mini",
+        FailureMessage: "Please wait a moment.",
+        MaxHistory:     intPtr(50),
+        MaxTokens:      intPtr(1024),
+        Temperature:    float64Ptr(0.7),
+        TopP:           float64Ptr(0.95),
     })).
     WithStt(vendors.NewDeepgramSTT(vendors.DeepgramSTTOptions{
         Model:    "nova-3",
@@ -61,10 +50,10 @@ The exact field names match `agora-agents-go`. If you bump the SDK, re-check fie
 
 ## Session Options
 
-`agent.CreateEphemeralSession` starts the configuration once through the v3 Platform session API without saving it. The preview session API is US-only, so the client is built with `option.AreaUS`. `session.Start(ctx)` is called separately and returns the **session ID**, which the backend still returns as `agent_id`.
+`agent.CreateSession` starts the configuration once through the v3 Platform session API without saving it. The preview session API is US-only, so the client is built with `option.AreaUS`. `session.Start(ctx)` is called separately and returns the **session ID**, which the backend still returns as `agent_id`.
 
 ```go
-session := agent.CreateEphemeralSession(agentkit.CreateSessionOptions{
+session := agent.CreateSession(agentkit.CreateSessionOptions{
     Channel:       channelName,
     AgentUID:      strconv.Itoa(agentUID),
     RemoteUIDs:    []string{strconv.Itoa(userUID)},
@@ -134,7 +123,7 @@ Replace the corresponding `vendors.New*` constructor. The SDK exposes alternativ
 
 The client stores `agent_id` in `agoraData` and later passes it to `/api/stopAgent`.
 
-Stop is best-effort from the browser perspective: `LandingPage` catches and logs stop failures. On the server, `agentService.stop` tries `session.Stop(ctx)` on the in-memory session first (mutex-protected), then falls back to `v3SessionStopper`, which calls `client.V3.Sessions.Stop(ctx, sessionID)`, and returns any fallback error. `sessionAlreadyStopped` treats 404 and 409 `TaskNotRunning` / `TaskConflict` as already stopped, so repeated stops succeed. Interrupt, speak, and think are not available on Platform sessions.
+Stop is best-effort from the browser perspective: `LandingPage` catches and logs stop failures. On the server, `agentService.stop` tries `session.Stop(ctx)` on the in-memory session first (mutex-protected), then falls back to `v3SessionStopper`, which calls `client.Sessions.Stop(ctx, sessionID)`, and returns any fallback error. `sessionAlreadyStopped` treats 404 and 409 `TaskNotRunning` / `TaskConflict` as already stopped, so repeated stops succeed. Interrupt, speak, and think are not available on Platform sessions.
 
 ## Verification
 

@@ -79,10 +79,10 @@ Agent settings belong in `server/agent.go`; the browser only consumes the result
 ## v3 Preview Session Limits
 
 - The session API preview is US-only; the client is built with `option.AreaUS`.
-- `CreateEphemeralSession` rejects `ExpiresIn`; use `MaxDuration`.
-- `session.Start` returns a session ID (returned as `agent_id`); stop falls back to `client.V3.Sessions.Stop`, which treats 404 and 409 `TaskNotRunning` / `TaskConflict` as already stopped.
+- `CreateSession` rejects `ExpiresIn`; use `MaxDuration`.
+- `session.Start` returns a session ID (returned as `agent_id`); stop falls back to `client.Sessions.Stop`, which treats 404 and 409 `TaskNotRunning` / `TaskConflict` as already stopped.
 - Interrupt, speak, and think are not available on Platform sessions.
-- `server/go.mod` pins the v3 preview (alpha.4) by pseudo-version (`v2.13.1-0.20261106151340-2d48a391639b`, the head of `feat/v3-api-preview`), because the Go preview is not tagged. `go get -u` would move it to the stable v2 line, which has no v3 sessions.
+- `server/go.mod` pins the v3 preview by pseudo-version (`v2.21.1-0.20261218015335-975fc69ea0d4`), because the Go preview is not tagged. `go get -u` would move it to the stable v2 line, which has no v3 sessions.
 
 ## Toolkit 2.10.0 Migration
 

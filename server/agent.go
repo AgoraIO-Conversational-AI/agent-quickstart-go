@@ -51,7 +51,7 @@ type v3SessionStopper struct {
 }
 
 func (s v3SessionStopper) Stop(ctx context.Context, sessionID string) error {
-	_, err := s.client.V3.Sessions.Stop(ctx, sessionID)
+	_, err := s.client.Sessions.Stop(ctx, sessionID)
 	if sessionAlreadyStopped(err) {
 		return nil
 	}
@@ -175,47 +175,30 @@ func (s *agentService) start(channelName string, agentUID, userUID int) (*startA
 
 	idleTimeout := 30
 	maxDuration := 3600 // hard stop after one hour (seconds)
-	speechThreshold := 0.5
-	endOfSpeechMode := agentkit.EndOfSpeechMode("vad")
-	interruptDurationMs := 160
-	prefixPaddingMs := 300
-	silenceDurationMs := 480
-
 	agent := agentkit.NewAgent(
 		s.sessionClient,
 		agentkit.WithInstructions(adaPrompt),
 		agentkit.WithGreeting(s.greeting),
-		agentkit.WithFailureMessage("Please wait a moment."),
-		agentkit.WithMaxHistory(50),
 		agentkit.WithTurnDetectionConfig(&agentkit.TurnDetectionConfig{
-			Config: &agentkit.TurnDetectionNestedConfig{
-				SpeechThreshold: &speechThreshold,
-				StartOfSpeech: &agentkit.StartOfSpeechConfig{
-					Mode: agentkit.StartOfSpeechMode("vad"),
-					VadConfig: &agentkit.StartOfSpeechVadConfig{
-						InterruptDurationMs: &interruptDurationMs,
-						PrefixPaddingMs:     &prefixPaddingMs,
-					},
-				},
-				EndOfSpeech: &agentkit.EndOfSpeechConfig{
-					Mode: &endOfSpeechMode,
-					VadConfig: &agentkit.EndOfSpeechVadConfig{
-						SilenceDurationMs: &silenceDurationMs,
-					},
-				},
+			SpeechThreshold: float64Ptr(0.5),
+			StartOfSpeech: &agentkit.StartOfSpeechConfig{
+				Type:                "vad",
+				InterruptDurationMs: intPtr(160),
+				PrefixPaddingMs:     intPtr(300),
+			},
+			EndOfSpeech: &agentkit.EndOfSpeechConfig{
+				Type:              "vad",
+				SilenceDurationMs: intPtr(480),
 			},
 		}),
-		// No RTM or data-channel switches: v3 sessions always deliver transcripts
-		// and agent state to the client over RTM.
 	).
 		WithLlm(vendors.NewOpenAI(vendors.OpenAIOptions{
-			Model:           "gpt-4o-mini",
-			GreetingMessage: s.greeting,
-			FailureMessage:  "Please wait a moment.",
-			MaxHistory:      intPtr(15),
-			MaxTokens:       intPtr(1024),
-			Temperature:     float64Ptr(0.7),
-			TopP:            float64Ptr(0.95),
+			Model:          "gpt-4o-mini",
+			FailureMessage: "Please wait a moment.",
+			MaxHistory:     intPtr(50),
+			MaxTokens:      intPtr(1024),
+			Temperature:    float64Ptr(0.7),
+			TopP:           float64Ptr(0.95),
 		})).
 		WithStt(vendors.NewDeepgramSTT(vendors.DeepgramSTTOptions{
 			Model:    "nova-3",
@@ -227,7 +210,7 @@ func (s *agentService) start(channelName string, agentUID, userUID int) (*startA
 		}))
 
 	// An ephemeral session runs this configuration once without saving it.
-	session := agent.CreateEphemeralSession(agentkit.CreateSessionOptions{
+	session := agent.CreateSession(agentkit.CreateSessionOptions{
 		Channel:       channelName,
 		AgentUID:      strconv.Itoa(agentUID),
 		RemoteUIDs:    []string{strconv.Itoa(userUID)},

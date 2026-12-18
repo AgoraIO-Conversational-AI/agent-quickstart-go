@@ -150,6 +150,20 @@ func TestStartAndStopUseEphemeralSessionAPI(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected an ephemeral session start, got %v", keys(requests))
 	}
+	agent, _ := body["agent"].(map[string]any)
+	greeting, _ := agent["greeting"].(map[string]any)
+	pipeline, _ := agent["pipeline"].(map[string]any)
+	llm, _ := pipeline["llm"].(map[string]any)
+	if greeting["text"] != defaultGreeting || llm["max_history"] != float64(50) || llm["failure_message"] != "Please wait a moment." {
+		t.Fatal("missing agent greeting or LLM settings")
+	}
+	detection, _ := pipeline["turn_detection"].(map[string]any)
+	for _, boundary := range []string{"start_of_speech", "end_of_speech"} {
+		config, _ := detection[boundary].(map[string]any)
+		if config["type"] != "vad" {
+			t.Fatalf("expected VAD for %s", boundary)
+		}
+	}
 	transport, _ := body["transport"].(map[string]any)
 	if transport["channel"] != "room" || transport["uid"] != "111" || transport["audio_scenario"] != "chorus" {
 		t.Fatalf("unexpected transport: %v", transport)

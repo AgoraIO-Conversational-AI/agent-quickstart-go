@@ -25,7 +25,7 @@ Edit `server/agent.go`:
 - **LLM:** change `vendors.NewOpenAI(...)` arguments.
 - **STT:** change `vendors.NewDeepgramSTT(...)`.
 - **TTS:** change `vendors.NewMiniMaxTTS(...)` (`Model`, `VoiceID`).
-- **Session:** edit the `agentkit.CreateSessionOptions{...}` passed to `agent.CreateEphemeralSession` (`IdleTimeout`, `MaxDuration`, `AudioScenario`). Do not add `ExpiresIn` (the ephemeral path rejects it) or RTM / data-channel / metrics / error-message switches (v3 rejects them; RTM is always the data channel).
+- **Session:** edit the `agentkit.CreateSessionOptions{...}` passed to `agent.CreateSession` (`IdleTimeout`, `MaxDuration`, `AudioScenario`). Do not add `ExpiresIn` (the ephemeral path rejects it) or RTM / data-channel / metrics / error-message switches (v3 rejects them; RTM is always the data channel).
 
 After editing, run `make fmt` and `make verify-backend`.
 

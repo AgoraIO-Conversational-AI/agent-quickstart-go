@@ -65,8 +65,8 @@ If `AGENT_BACKEND_URL` is unset/empty, **no rewrites register** — the client c
 
 - `agentService` holds the `agentkit.AgoraClient` built with `option.AreaUS` plus app ID / app certificate credentials.
 - `generateConfig(channel, uid)` treats missing, zero, and negative UIDs as "generate a usable UID", then calls `agentkit.GenerateClientToken` with `ExpiresInHours(1)`. The token is RTC + RTM only (no ConvoAI service), so the browser cannot call the Conversational AI REST API with it.
-- `start(...)` constructs `agentkit.NewAgent(...)` with OpenAI / Deepgram / MiniMax vendors, `WithTurnDetectionConfig`, then `agent.CreateEphemeralSession(...)` (v3 Platform API, unsaved config) + `session.Start(ctx)`, which returns the session ID returned as `agent_id`.
-- `stop(agentId)` stops the in-memory session, or falls back to `client.V3.Sessions.Stop(ctx, id)`; 404 and 409 `TaskNotRunning` / `TaskConflict` count as already stopped.
+- `start(...)` constructs `agentkit.NewAgent(...)` with OpenAI / Deepgram / MiniMax vendors, `WithTurnDetectionConfig`, then `agent.CreateSession(...)` (v3 Platform API, unsaved config) + `session.Start(ctx)`, which returns the session ID returned as `agent_id`.
+- `stop(agentId)` stops the in-memory session, or falls back to `client.Sessions.Stop(ctx, id)`; 404 and 409 `TaskNotRunning` / `TaskConflict` count as already stopped.
 
 ## Managed Agent Defaults (server/agent.go)
 

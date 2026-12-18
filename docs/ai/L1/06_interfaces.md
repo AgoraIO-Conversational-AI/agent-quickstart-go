@@ -72,7 +72,7 @@ agent := agentkit.NewAgent(
     WithTts(vendors.NewMiniMaxTTS(...))
 
 // v3 Platform API, unsaved config; US-only preview (option.AreaUS).
-session := agent.CreateEphemeralSession(agentkit.CreateSessionOptions{
+session := agent.CreateSession(agentkit.CreateSessionOptions{
     Channel:       channelName,
     AgentUID:      strconv.Itoa(agentUID),
     RemoteUIDs:    []string{strconv.Itoa(userUID)},
@@ -83,7 +83,7 @@ session := agent.CreateEphemeralSession(agentkit.CreateSessionOptions{
 agentID, err := session.Start(ctx) // session ID, returned as agent_id
 ```
 
-`agent_id` on the wire is the v3 session ID; the response shape is unchanged. `/stopAgent` stops it through the in-memory session or `client.V3.Sessions.Stop`.
+`agent_id` on the wire is the v3 session ID; the response shape is unchanged. `/stopAgent` stops it through the in-memory session or `client.Sessions.Stop`.
 
 ## RTM Event Shapes (Client-Side)
 

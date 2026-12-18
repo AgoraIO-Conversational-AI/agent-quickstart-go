@@ -25,7 +25,7 @@ The sections below (Start Here, Patterns, Anti-Patterns, etc.) remain the canoni
 - Backend: Go + Gin in `server`
 - Web API facade: Next rewrites in `client/next.config.ts`
 - Auth: Token007 generated from `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE`; client tokens are RTC + RTM only (`agentkit.GenerateClientToken`, no ConvoAI service)
-- Agent sessions: ephemeral v3 sessions (`agent.CreateEphemeralSession`, US-only preview) on the `agora-agents-go` v3 preview (alpha.4), pinned in `server/go.mod` by pseudo-version because the Go preview is not tagged
+- Agent sessions: ephemeral v3 sessions (`agent.CreateSession`, US-only preview) on the `agora-agents-go` v3 preview, pinned in `server/go.mod` by pseudo-version because the Go preview is not tagged
 - Default agent config: managed Deepgram STT, OpenAI LLM, and MiniMax TTS
 
 ## Supported Modes

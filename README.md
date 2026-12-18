@@ -6,6 +6,15 @@
 
 Build a production-style voice agent with a Next.js web client and a Go backend (Gin + Agora Agent Server SDK). Includes transcript + state updates over RTM and managed STT/LLM/TTS defaults.
 
+> **v3 preview branch.** This branch starts agents with the Agents v3 session API preview, which is **US-only** for now (the server uses `option.AreaUS`). `server/go.mod` pins the v3 preview of `github.com/AgoraIO/agora-agents-go/v2` by pseudo-version (`v2.21.1-0.20261218045941-64b54ca90fe7`), because the Go preview is not tagged. On v3 sessions RTM is the only data channel; agent metrics and error events are not delivered in this preview.
+
+## Choose a quickstart
+
+- **RTC voice agent** is the CLI default. Follow the instructions below using your App ID and App Certificate.
+- **[Platform quickstart](platform/README.md)** manages saved agents, secrets, phone numbers and campaigns. Run `cd platform` and follow its setup using `AGORA_APP_ID` and server-side `AGORA_CUSTOMER_ID` and `AGORA_CUSTOMER_SECRET`. Outbound calls can reach real phone numbers.
+
+Each app has its own dependencies and environment file. Run one at a time to avoid port conflicts. For the previous RTC quickstart, pass `--ref v2` to `agora quickstart create`.
+
 ## Prerequisites
 
 - Go 1.23+
@@ -98,6 +107,10 @@ Primary backend env file: [`server/.env.example`](server/.env.example).
 
 > **Runtime modes** — local mode proxies Next `/api/*` routes to Gin (`AGENT_BACKEND_URL=http://localhost:8000`). Deployment uses the same rewrite contract pointed at a reachable Go backend.
 
+The RTC quickstart runs ephemeral sessions only. For an example of saving
+Ada once and retrieving the saved agent at startup, see the comments above
+`ada()` in [server/agent.go](server/agent.go).
+
 ## Commands
 
 ```bash
@@ -133,14 +146,14 @@ The browser always calls Next `/api/*` paths. In local and deployed modes those 
 - `client/` Next.js client with voice conversation UI
 - `server/` Gin backend using official Agora Agent Server SDK for Go
 - stable `/api/get_config`, `/api/startAgent`, `/api/stopAgent` browser contract
-- combined RTC + RTM token generation from `AGORA_APP_ID` + `AGORA_APP_CERTIFICATE`
+- combined RTC + RTM client token generation from `AGORA_APP_ID` + `AGORA_APP_CERTIFICATE` (no ConvoAI service, so the browser token cannot call the Conversational AI REST API)
 
 ## How It Works
 
 1. Browser requests config from `/api/get_config`.
 2. Backend returns app ID, channel, user UID, agent UID, and token.
 3. Browser joins RTC/RTM and streams audio.
-4. Browser calls `/api/startAgent`; backend starts the cloud agent session.
+4. Browser calls `/api/startAgent`; backend starts an ephemeral v3 agent session and returns its session ID as `agent_id`.
 5. Browser receives transcript/state updates; `/api/stopAgent` ends the session.
 
 ## Repo Map

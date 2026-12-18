@@ -4,6 +4,8 @@ Tested: 2026-05-28
 Agent: Codex with delegated explorer sub-agents
 Repo: `agent-quickstart-go`
 
+> **Note:** These results predate the `v3` branch move to ephemeral v3 sessions and `GenerateClientToken` (commit `913c32c`). The docs were updated for that change, but these question runs have not been repeated against them. The `EnableMetrics` mention in the cross-reference table below is historical; that option no longer exists in the code.
+
 ## Summary
 
 - Total questions: 6

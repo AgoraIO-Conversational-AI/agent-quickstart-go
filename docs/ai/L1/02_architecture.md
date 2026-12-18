@@ -27,7 +27,7 @@
    - `new AgoraRTM.RTM(appId, uid).login({ token })` → `subscribe(channel_name)`.
 3. `ConversationComponent` mounts inside a dynamic `AgoraRTCProvider` (client held in `useRef` for StrictMode safety) and:
    - `useJoin` joins the RTC channel.
-   - `AgoraVoiceAI.init({ rtcEngine, rtmEngine: rtmClient })` wires transcripts, state, metrics.
+   - `AgoraVoiceAI.init({ rtcEngine, rtmEngine: rtmClient })` wires transcripts, state, metrics (metrics are not delivered on v3 preview sessions).
    - `subscribeMessage(channel_name)` opens the toolkit's RTM channel for events.
 4. End: `stopAgent(agentId)` → `POST /api/stopAgent` → Gin stops the agent. `rtmClient.logout()` follows.
 5. Renewal: on RTC `token-privilege-will-expire`, the client fetches `getConfig()` twice (once for RTC `client.uid`, once for the stored `agoraData.uid`) and renews RTC + RTM separately.
@@ -64,9 +64,9 @@ If `AGENT_BACKEND_URL` is unset/empty, **no rewrites register** — the client c
 `server/agent.go`:
 
 - `agentService` holds the `agentkit.AgoraClient` built with `option.AreaUS` plus app ID / app certificate credentials.
-- `generateConfig(channel, uid)` treats missing, zero, and negative UIDs as "generate a usable UID", then calls `agentkit.GenerateConvoAIToken` with `ExpiresInHours(1)`.
-- `start(...)` constructs `agentkit.NewAgent(...)` with OpenAI / Deepgram / MiniMax vendors, `WithTurnDetectionConfig`, server-side RTM/error parameters, then `agent.CreateSession(...)` + `session.Start(ctx)`.
-- `stop(agentId)` ends the session via the SDK.
+- `generateConfig(channel, uid)` treats missing, zero, and negative UIDs as "generate a usable UID", then calls `agentkit.GenerateClientToken` with `ExpiresInHours(1)`. The token is RTC + RTM only (no ConvoAI service), so the browser cannot call the Conversational AI REST API with it.
+- `start(...)` constructs `agentkit.NewAgent(...)` with OpenAI / Deepgram / MiniMax vendors, `WithTurnDetectionConfig`, then `agent.CreateSession(...)` (v3 Platform API, unsaved config) + `session.Start(ctx)`, which returns the session ID returned as `agent_id`.
+- `stop(agentId)` stops the in-memory session, or falls back to `client.Sessions.Stop(ctx, id)`; 404 and 409 `TaskNotRunning` / `TaskConflict` count as already stopped.
 
 ## Managed Agent Defaults (server/agent.go)
 
@@ -77,7 +77,7 @@ If `AGENT_BACKEND_URL` is unset/empty, **no rewrites register** — the client c
 | TTS   | `MiniMaxTTS` | `model: "speech_2_6_turbo"`, `voiceId: "English_captivating_female1"` |
 | VAD   | Agora        | `SpeechThreshold: 0.5`, start mode `vad`, `InterruptDurationMs: 160`, `PrefixPaddingMs: 300`, end mode `vad`, `SilenceDurationMs: 480` |
 
-Agent parameters: `DataChannel: "rtm"`, `EnableErrorMessage: true`, `EnableMetrics: true`. Advanced features: `EnableRtm: true`, `EnableTools: true`. Session options: `IdleTimeout: 30`, `ExpiresIn: ExpiresInHours(1)`, `EnableStringUID: false`.
+Session options: `IdleTimeout: 30`, `MaxDuration: 3600`, `AudioScenario: "chorus"`. There are no RTM, data-channel, metrics, or error-message switches: v3 rejects them. RTM is the only data channel and is always on; agent metrics and error events are not delivered in this preview.
 
 ## Why This Shape
 

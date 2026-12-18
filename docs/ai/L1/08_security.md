@@ -21,15 +21,17 @@ Mark `AGORA_APP_CERTIFICATE` as secret in whichever deploy host runs the Go serv
 
 ## Token Issuance
 
-- `agentService.generateConfig` calls `agentkit.GenerateConvoAIToken(GenerateConvoAITokenOptions{..., TokenExpire: ExpiresInHours(1)})`.
-- The same token grants RTC and RTM privileges; `uid <= 0` is replaced with a generated UID before minting so RTM can log in with the token subject.
-- Sessions also carry `ExpiresIn: ExpiresInHours(1)` in `CreateSessionOptions`, so an idle session aligns with token expiry.
+- `agentService.generateConfig` calls `agentkit.GenerateClientToken(GenerateClientTokenOptions{..., TokenExpire: ExpiresInHours(1)})`.
+- The token grants RTC and RTM privileges only, with no ConvoAI service, so a client holding it cannot call the Conversational AI REST API. `server/v3_test.go` decodes the token and asserts the services are exactly RTC + RTM.
+- Policy: tokens returned to clients must be RTC + RTM only. ConvoAI-service tokens stay server-side; do not switch `/get_config` back to `GenerateConvoAIToken`, which returns a REST-capable token.
+- `uid <= 0` is replaced with a generated UID before minting so RTM can log in with the token subject.
+- Sessions carry `MaxDuration: 3600` in `CreateSessionOptions`, so a session ends no later than the one-hour token. (`ExpiresIn` is not set; the ephemeral session path rejects it.)
 
 ## Token Renewal
 
 - The client listens for `token-privilege-will-expire` on the RTC engine.
 - It calls `getConfig()` twice (RTC UID + stored UID) and renews each client.
-- If renewal fails, the next failure surfaces through `MESSAGE_ERROR` on RTM or RTC disconnect events.
+- If renewal fails, the failure surfaces through RTC disconnect events. (`MESSAGE_ERROR` is not delivered on v3 preview sessions.)
 
 ## CORS
 

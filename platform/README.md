@@ -1,11 +1,12 @@
 # Agora Studio API demo — React + Go
 
+Run the commands below from `platform/`. For the browser voice agent, see the [RTC quickstart](../README.md).
+
 A standalone web application for managing Agora Conversational AI v3
 resources and testing outbound voice agents.
 
-> **v3 preview branch.** The backend uses the low-level `v3` package of the
+> **v3 preview.** The backend uses the low-level `v3` package of the
 > Agora Agents Go SDK (`github.com/AgoraIO/agora-agents-go/v2/v3`).
-> The `v2` branch keeps the original Studio v2 API implementation.
 
 The frontend is React 19 with Vite, TypeScript, Tailwind CSS, and
 TanStack Router. The backend is Go 1.21+ with Gin. The two run as separate

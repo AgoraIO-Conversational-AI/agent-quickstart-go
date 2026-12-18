@@ -6,3 +6,4 @@ client/.next
 .git/
 docs/
 *.md
+platform/

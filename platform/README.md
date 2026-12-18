@@ -213,14 +213,14 @@ Production defaults to SSO. `AUTH_MODE=bypass` is ignored in production unless
 
 ## SDK version
 
-The demo pins commit `975fc69ea0d4` from the Go SDK's `release/v3-platform` branch.
+The demo pins commit `64b54ca90fe7` from the Go SDK's `release/v3-platform` branch.
 The Go module path still ends in `/v2`. Its `/v3` package provides the Platform API.
 Use `go mod download` to install the pinned version. To update, select a reviewed
 commit from [SDK PR 144](https://github.com/AgoraIO/agora-agents-go/pull/144)
 and use its commit hash in place of the one below.
 
 ```bash
-go get github.com/AgoraIO/agora-agents-go/v2@975fc69ea0d4
+go get github.com/AgoraIO/agora-agents-go/v2@64b54ca90fe7
 go mod tidy
 go test ./...
 ```
@@ -289,6 +289,8 @@ campaigns.
 | `POST` | `/api/v3/campaigns/{id}/{pause\|resume\|cancel}` | Campaign actions |
 | `POST` | `/api/v3/sessions/{id}/stop` | Stop a session |
 | `POST` | `/api/call` | Place a one-off outbound test call (v3 session) |
+
+The browser calls the local `/api/v3/sessions/{id}/stop` route. The SDK sends a bodyless `POST /sessions/{agent_session_id}:stop` to Agora. Use the runtime session ID. A `stopping` result is pending, so retrieve the session to confirm completion.
 
 Unknown API mutations return JSON `404` responses. Unknown API GET requests
 return JSON `405` responses. They are never handled by the SPA fallback.

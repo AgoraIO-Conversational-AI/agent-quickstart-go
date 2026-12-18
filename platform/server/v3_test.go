@@ -110,7 +110,7 @@ func TestV3CampaignActionAndSessionStop(t *testing.T) {
 	if response := serve(router, http.MethodPost, "/api/v3/agents/a1/pause", ""); response.Code != 404 {
 		t.Fatalf("unknown action: %d %s", response.Code, response.Body.String())
 	}
-	if (*requests)[0].Path != "/conversational-ai/v1/projects/app/campaigns/c1:pause" || (*requests)[1].Path != "/conversational-ai/v1/projects/app/sessions/s1/stop" {
+	if (*requests)[0].Path != "/conversational-ai/v1/projects/app/campaigns/c1:pause" || (*requests)[1].Path != "/conversational-ai/v1/projects/app/sessions/s1:stop" {
 		t.Fatalf("unexpected upstream paths: %#v", *requests)
 	}
 }

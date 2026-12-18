@@ -2,7 +2,7 @@
 
 Gin-based Agora Conversational AI backend using the official Go SDK: `github.com/AgoraIO/agora-agents-go/v2`.
 
-> **v3 preview SDK.** `go.mod` pins the v3 preview by pseudo-version (`v2.21.1-0.20261218015335-975fc69ea0d4`), because the Go preview is not tagged. Agents start through the v3 session API preview, which is US-only (`option.AreaUS`).
+> **v3 preview SDK.** `go.mod` pins the v3 preview by pseudo-version (`v2.21.1-0.20261218045941-64b54ca90fe7`), because the Go preview is not tagged. Agents start through the v3 session API preview, which is US-only (`option.AreaUS`).
 
 ## Quick Start
 

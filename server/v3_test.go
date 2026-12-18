@@ -116,13 +116,13 @@ func TestStartAndStopUseEphemeralSessionAPI(t *testing.T) {
 		requests[r.Method+" "+r.URL.Path] = body
 		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		if strings.HasSuffix(r.URL.Path, "/stop") {
-			if strings.Contains(r.URL.Path, "/gone/") {
+		if strings.HasSuffix(r.URL.Path, ":stop") {
+			if strings.Contains(r.URL.Path, "/gone:") {
 				w.WriteHeader(http.StatusConflict)
 				_, _ = w.Write([]byte(`{"reason":"TaskNotRunning"}`))
 				return
 			}
-			_, _ = w.Write([]byte(`{}`))
+			_, _ = w.Write([]byte(`{"agent_session_id":"sess-1","status":"stopping","create_ts":1,"stop_ts":null,"failure":null}`))
 			return
 		}
 		_, _ = w.Write([]byte(`{"agent_session_id":"sess-1","status":"STARTING","create_ts":1}`))
@@ -183,14 +183,14 @@ func TestStartAndStopUseEphemeralSessionAPI(t *testing.T) {
 	if err := service.stop("sess-1"); err != nil {
 		t.Fatalf("stop returned error: %v", err)
 	}
-	if _, ok := requests[prefix+"/sess-1/stop"]; !ok {
+	if _, ok := requests[prefix+"/sess-1:stop"]; !ok {
 		t.Fatalf("expected a session stop, got %v", keys(requests))
 	}
 	// A session this process never started, already stopped server-side, still stops cleanly.
 	if err := service.stop("gone"); err != nil {
 		t.Fatalf("stop of a finished session returned error: %v", err)
 	}
-	if _, ok := requests[prefix+"/gone/stop"]; !ok {
+	if _, ok := requests[prefix+"/gone:stop"]; !ok {
 		t.Fatal("expected direct stop by session ID without a local handle")
 	}
 }

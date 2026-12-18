@@ -34,7 +34,6 @@ type agentService struct {
 	certificate   string
 	greeting      string
 	sessionClient *agentkit.AgoraClient
-	savedAgent    *agentkit.SavedAgent
 	stopClient    agentStopper
 
 	mu       sync.Mutex
@@ -162,6 +161,16 @@ func (s *agentService) generateConfig(channel string, uid int) (*configData, err
 	}, nil
 }
 
+// Optional saved-agent example, outside the request handler.
+// Provision once and store saved.ID in your application configuration.
+//
+//	saved, err := s.ada().Save(ctx, agentkit.SaveOptions{Name: "Ada"})
+//
+// On server startup, load the stored ID and reuse the handle.
+//
+//	agent, err := agentkit.GetSavedAgent(ctx, s.sessionClient, storedID)
+//
+// Check both errors. For each call use agent.CreateSession(opts).
 func (s *agentService) ada() *agentkit.Agent {
 	return agentkit.NewAgent(
 		s.sessionClient,
@@ -198,31 +207,6 @@ func (s *agentService) ada() *agentkit.Agent {
 		}))
 }
 
-// configureSavedAgent runs once before the server accepts requests.
-func (s *agentService) configureSavedAgent(ctx context.Context) error {
-	id := strings.TrimSpace(os.Getenv("AGORA_SAVED_AGENT_ID"))
-	if id == "" {
-		return nil
-	}
-	agent, err := agentkit.GetSavedAgent(ctx, s.sessionClient, id)
-	if err != nil {
-		return fmt.Errorf("load AGORA_SAVED_AGENT_ID: %w", err)
-	}
-	s.savedAgent = agent
-	return nil
-}
-
-func (s *agentService) saveAda(ctx context.Context) (string, error) {
-	saved, err := s.ada().Save(ctx, agentkit.SaveOptions{Name: "Ada"})
-	if err != nil {
-		return "", err
-	}
-	if saved.ID == "" {
-		return "", errors.New("save returned no agent ID")
-	}
-	return saved.ID, nil
-}
-
 func (s *agentService) start(channelName string, agentUID, userUID int) (*startAgentResult, error) {
 	channelName = strings.TrimSpace(channelName)
 	if channelName == "" {
@@ -237,20 +221,15 @@ func (s *agentService) start(channelName string, agentUID, userUID int) (*startA
 
 	idleTimeout := 30
 	maxDuration := 3600 // hard stop after one hour (seconds)
-	opts := agentkit.CreateSessionOptions{
+	// An ephemeral session runs this configuration once without saving it.
+	session := s.ada().CreateSession(agentkit.CreateSessionOptions{
 		Channel:       channelName,
 		AgentUID:      strconv.Itoa(agentUID),
 		RemoteUIDs:    []string{strconv.Itoa(userUID)},
 		IdleTimeout:   &idleTimeout,
 		MaxDuration:   &maxDuration,
 		AudioScenario: "chorus", // web client → ultra-low-latency chorus profile
-	}
-	var session *agentkit.AgentSession
-	if s.savedAgent != nil {
-		session = s.savedAgent.CreateSession(opts)
-	} else {
-		session = s.ada().CreateSession(opts)
-	}
+	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

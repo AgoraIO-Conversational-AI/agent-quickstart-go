@@ -101,32 +101,15 @@ Primary backend env file: [`server/.env.example`](server/.env.example).
 | Variable | Required | Default | Notes |
 | --- | :---: | :---: | --- |
 | `AGORA_APP_ID` | ✅ | — | Agora Console -> Project -> App ID |
-| `AGORA_SAVED_AGENT_ID` | No | — | Saved RTC agent in this project (server only) |
 | `AGORA_APP_CERTIFICATE` | ✅ | — | Agora Console -> Project -> App Certificate (server only) |
 | `PORT` |  | `8000` | Gin backend port |
 | `AGENT_BACKEND_URL` (local proxy mode) | ✅ (local proxy mode) | `http://localhost:8000` | Used by frontend scripts in local Go-backed mode |
 
 > **Runtime modes** — local mode proxies Next `/api/*` routes to Gin (`AGENT_BACKEND_URL=http://localhost:8000`). Deployment uses the same rewrite contract pointed at a reachable Go backend.
 
-## Reuse a saved RTC agent
-
-With `AGORA_SAVED_AGENT_ID` unset, each call runs Ada inline as an ephemeral
-session. To store Ada on Agora once, configure the project credentials in
-`server/.env` and run this from the repository root.
-
-```bash
-(cd server && go run . -save-agent)
-```
-
-Each invocation creates a new agent using the same managed pipeline, prompt
-and greeting as the ephemeral path. Copy the printed `AGORA_SAVED_AGENT_ID=...`
-line into `server/.env` and restart the server. You can also supply an existing
-agent ID from the same project that requires no runtime variables.
-
-The server looks up the agent once at startup and starts each RTC session by ID.
-A failed lookup stops startup. Local prompt edits apply only to ephemeral runs
-and future saves. Clear the variable and restart to switch back. The browser
-always receives the **session ID** in `data.agent_id` for stopping that call.
+The RTC quickstart runs ephemeral sessions only. For an example of saving
+Ada once and retrieving the saved agent at startup, see the comments above
+`ada()` in [server/agent.go](server/agent.go).
 
 ## Commands
 
@@ -170,7 +153,7 @@ The browser always calls Next `/api/*` paths. In local and deployed modes those 
 1. Browser requests config from `/api/get_config`.
 2. Backend returns app ID, channel, user UID, agent UID, and token.
 3. Browser joins RTC/RTM and streams audio.
-4. Browser calls `/api/startAgent`; backend starts a v3 session (ephemeral by default, saved by ID when configured) and returns its session ID as `agent_id`.
+4. Browser calls `/api/startAgent`; backend starts an ephemeral v3 agent session and returns its session ID as `agent_id`.
 5. Browser receives transcript/state updates; `/api/stopAgent` ends the session.
 
 ## Repo Map

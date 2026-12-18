@@ -41,7 +41,7 @@ Agora Cloud Services
 ## Shared Flow
 
 1. `GET /api/get_config` returns app ID, token, channel, user UID, and agent UID.
-2. `POST /api/startAgent` starts a v3 RTC session (ephemeral by default, or by saved ID from server-side `AGORA_SAVED_AGENT_ID`) scoped to the requesting user, and returns the session ID as `agent_id`.
+2. `POST /api/startAgent` creates an ephemeral managed agent session (v3 Platform API, unsaved config, US-only preview) scoped to the requesting user, and returns the session ID as `agent_id`.
 3. The agent joins RTC, publishes audio, and emits transcript and state events over RTM, the only data channel on v3 sessions. Agent metrics and error events are not delivered in this preview.
 4. `POST /api/stopAgent` stops the in-memory session or falls back to a stateless v3 session stop by ID (`client.V3.Sessions.Stop`); a session that is already gone or stopping counts as stopped.
 

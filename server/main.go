@@ -1,9 +1,6 @@
 package main
 
 import (
-	"context"
-	"flag"
-	"fmt"
 	"log"
 	"math/rand"
 	"net/http"
@@ -30,29 +27,12 @@ type stopAgentRequest struct {
 func main() {
 	rand.Seed(time.Now().UnixNano())
 	loadEnvFiles()
-	save := flag.Bool("save-agent", false, "Save a new Ada agent in this project and exit")
-	flag.Parse()
 
 	service, err := newAgentService()
-	if err != nil && *save {
-		log.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	if *save {
-		id, err := service.saveAda(ctx)
-		cancel()
-		if err != nil {
-			log.Fatalf("save Ada: %v", err)
-		}
-		fmt.Printf("AGORA_SAVED_AGENT_ID=%s\n", id)
-		return
-	}
-	if service == nil {
+	if err != nil {
 		log.Printf("warning: failed to initialize SDK: %v", err)
-	} else if err := service.configureSavedAgent(ctx); err != nil {
-		log.Fatal(err)
+		log.Printf("service will fail if endpoints are called without proper configuration")
 	}
-	cancel()
 
 	router := newRouter(service)
 

@@ -27,7 +27,6 @@ cd server && go mod tidy
 ```
 AGORA_APP_ID=your_agora_app_id
 AGORA_APP_CERTIFICATE=your_agora_app_certificate
-AGORA_SAVED_AGENT_ID=
 PORT=8000
 ```
 

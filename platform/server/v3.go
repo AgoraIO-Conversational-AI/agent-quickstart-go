@@ -205,7 +205,8 @@ func sessionListOptions(query url.Values) (v3.SessionListOptions, error) {
 }
 
 // v3Dispatch is the route table: (resource, method, id, action) -> SDK call.
-func v3Dispatch(ctx context.Context, api *v3.Client, method, resource, id, action string, query url.Values, raw []byte) (any, error) {
+// The optional Idempotency-Key header applies to creating secrets and campaigns.
+func v3Dispatch(ctx context.Context, api *v3.Client, method, resource, id, action string, query url.Values, raw []byte, idempotencyKey string) (any, error) {
 	if action != "" {
 		switch {
 		case resource == "sessions" && action == "stop":
@@ -262,7 +263,7 @@ func v3Dispatch(ctx context.Context, api *v3.Client, method, resource, id, actio
 		if err != nil {
 			return nil, err
 		}
-		return body(api.Secrets.Create(ctx, input, ""))
+		return body(api.Secrets.Create(ctx, input, idempotencyKey))
 	case "secrets GET id":
 		return body(api.Secrets.Get(ctx, id))
 	case "secrets PATCH id":
@@ -316,7 +317,7 @@ func v3Dispatch(ctx context.Context, api *v3.Client, method, resource, id, actio
 		if err != nil {
 			return nil, err
 		}
-		return body(api.Campaigns.Create(ctx, input))
+		return body(api.Campaigns.Create(ctx, input, v3.CampaignWriteOptions{IdempotencyKey: idempotencyKey}))
 	case "campaigns GET id":
 		return body(api.Campaigns.Get(ctx, id))
 	case "campaigns PATCH id":
@@ -381,7 +382,7 @@ func v3Handler(settings Settings) gin.HandlerFunc {
 			return
 		}
 		raw, _ := c.GetRawData()
-		result, err := v3Dispatch(c.Request.Context(), api, c.Request.Method, resource, c.Param("id"), c.Param("action"), c.Request.URL.Query(), raw)
+		result, err := v3Dispatch(c.Request.Context(), api, c.Request.Method, resource, c.Param("id"), c.Param("action"), c.Request.URL.Query(), raw, strings.TrimSpace(c.GetHeader("Idempotency-Key")))
 		if err != nil {
 			writeV3Error(c, err)
 			return

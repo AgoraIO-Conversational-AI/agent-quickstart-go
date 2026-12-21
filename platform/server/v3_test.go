@@ -48,10 +48,17 @@ func stubV3(t *testing.T, handler func(r *http.Request) (int, http.Header, strin
 }
 
 func serve(router *gin.Engine, method, path, body string) *httptest.ResponseRecorder {
+	return serveWithKey(router, method, path, body, "")
+}
+
+func serveWithKey(router *gin.Engine, method, path, body, idempotencyKey string) *httptest.ResponseRecorder {
 	response := httptest.NewRecorder()
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
 	if body != "" {
 		request.Header.Set("Content-Type", "application/json")
+	}
+	if idempotencyKey != "" {
+		request.Header.Set("Idempotency-Key", idempotencyKey)
 	}
 	router.ServeHTTP(response, request)
 	return response
@@ -250,5 +257,29 @@ func TestCallRequiresE164Destination(t *testing.T) {
 	}
 	if len(*requests) != 0 {
 		t.Fatalf("invalid destinations reached the upstream API: %#v", *requests)
+	}
+}
+
+func TestV3ForwardsOptionalIdempotencyKey(t *testing.T) {
+	var keys []string
+	router, _ := stubV3(t, func(r *http.Request) (int, http.Header, string) {
+		keys = append(keys, r.Header.Get("Idempotency-Key"))
+		if strings.HasSuffix(r.URL.Path, "/secrets") {
+			return 201, nil, `{"name":"providers","keys":[{"key":"k","create_ts":1,"update_ts":1}],"create_ts":1,"update_ts":1}`
+		}
+		return 201, nil, `{"campaign_id":"c1","name":"Follow-up","status":"scheduled"}`
+	})
+	const key = "6f1c1d0e-6c1b-4f53-9a43-5d0f4f0d2b8e"
+	secret := `{"name":"providers","secrets":{"k":"v"}}`
+	campaign := `{"name":"Follow-up","agent_id":"a1","transport":{"type":"telephony","from":["n1"]},"contacts":[{"phone":"+12025550123"}],"schedule":{"mode":"immediate"}}`
+	for _, tc := range []struct{ path, body, key string }{
+		{"/api/v3/secrets", secret, key}, {"/api/v3/secrets", secret, ""}, {"/api/v3/campaigns", campaign, key},
+	} {
+		if response := serveWithKey(router, http.MethodPost, tc.path, tc.body, tc.key); response.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", tc.path, response.Code, response.Body.String())
+		}
+	}
+	if len(keys) != 3 || keys[0] != key || keys[1] != "" || keys[2] != key {
+		t.Fatalf("unexpected idempotency keys %q", keys)
 	}
 }

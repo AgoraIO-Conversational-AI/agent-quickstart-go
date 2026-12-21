@@ -761,6 +761,7 @@ export function AgentStudioPanel({
       } else {
         await v3Fetch("secrets", {
           method: "POST",
+          idempotencyKey: crypto.randomUUID?.(),
           body: JSON.stringify({
             name: setName,
             secrets: { [keyName]: secretValue },
@@ -1264,6 +1265,8 @@ export function AgentStudioPanel({
     try {
       const created = await v3Fetch<Partial<CampaignSummary>>("campaigns", {
         method: "POST",
+        // Browsers offer randomUUID only on localhost and HTTPS.
+        idempotencyKey: crypto.randomUUID?.(),
         body: JSON.stringify({
           name: campaignName.trim(),
           agent_id: selectedAgentId,

@@ -224,7 +224,7 @@ func TestV3AgentPatchAcceptsEditorUpdates(t *testing.T) {
 	router, requests := stubV3(t, func(*http.Request) (int, http.Header, string) {
 		return 200, http.Header{"Etag": []string{`"v1"`}}, `{"agent_id":"a1","agent_name":"Support","create_ts":1,"update_ts":1}`
 	})
-	patch := `{"pipeline":{"asr":{"credential":{"fields":{"api_key":null,"key":"$secrets.providers.azure"},"mode":"byok"},"params":{"keywords":null,"language":"en-US"},"vendor":"microsoft"},"llm":{"params":{"model":"gpt-4.1"}},"tts":{"credential":{"mode":"managed"},"params":{"url":null},"url":null}},"variables":{"outcome":{"extract":false,"options":null}}}`
+	patch := `{"pipeline":{"asr":{"credential":{"fields":{"key":"$secrets.providers.azure"},"mode":"byok"},"params":{"keywords":null,"language":"en-US"},"vendor":"microsoft"},"llm":{"params":{"model":"gpt-4.1"}},"tts":{"credential":{"mode":"managed"},"params":{"url":null},"url":null}},"variables":{"outcome":{"extract":false,"options":null}}}`
 	response := serve(router, http.MethodPatch, "/api/v3/agents/a1", patch)
 	if response.Code != http.StatusOK {
 		t.Fatalf("patch: %d %s", response.Code, response.Body.String())

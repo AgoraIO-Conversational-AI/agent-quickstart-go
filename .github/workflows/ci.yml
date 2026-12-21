@@ -58,7 +58,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # No Windows: scripts/dev.go uses Unix process groups (Setpgid).
+        os: [ubuntu-latest, macos-latest]
         go-version: ["1.23", "1.24"]
     steps:
       - uses: actions/checkout@v4

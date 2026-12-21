@@ -1,4 +1,4 @@
-// Browser helpers for the backend's `/api/v3/*` routes (Agora Conversational AI v3 preview).
+// Browser helpers for the backend's `/api/v3/*` routes (Agora Conversational AI Platform API).
 
 export type V3List<T> = {
   data?: { count?: number; list?: T[] };
@@ -6,13 +6,22 @@ export type V3List<T> = {
   next_cursor?: string | null;
 };
 
+// Clause GA session status values are lowercase.
 export type SessionStatus =
-  | "IDLE"
-  | "STARTING"
-  | "RUNNING"
-  | "STOPPING"
-  | "STOPPED"
-  | "FAILED";
+  | "idle"
+  | "starting"
+  | "running"
+  | "stopping"
+  | "stopped"
+  | "failed";
+
+// Structured runtime failure on a GA session or campaign.
+export type SessionFailure = {
+  code: string;
+  provider?: string | null;
+  message: string;
+  ts: number;
+};
 
 export type SessionAnalysis = {
   status?: "pending" | "completed" | "failed" | "skipped";
@@ -24,10 +33,14 @@ export type SessionAnalysis = {
 
 export type SessionDetail = {
   agent_session_id: string;
+  agent_id?: string | null;
   agent_name?: string;
-  start_ts?: number;
+  create_ts?: number;
+  start_ts?: number | null;
   stop_ts?: number | null;
   status?: SessionStatus | string;
+  labels?: Record<string, string>;
+  failure?: SessionFailure | null;
   message?: string | null;
   analysis?: SessionAnalysis | null;
 };
@@ -47,11 +60,16 @@ export function apiError(value: unknown, fallback: string): string {
 
 export async function v3Fetch<T = unknown>(
   path: string,
-  init?: RequestInit,
+  init?: RequestInit & { idempotencyKey?: string },
 ): Promise<T> {
+  const { idempotencyKey, ...requestInit } = init ?? {};
+  const headers: Record<string, string> = {};
+  if (requestInit.body) headers["Content-Type"] = "application/json";
+  // Secret and campaign creation accept an optional Idempotency-Key.
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
   const response = await fetch(`/api/v3/${path}`, {
-    ...init,
-    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+    ...requestInit,
+    headers: Object.keys(headers).length > 0 ? headers : undefined,
     cache: "no-store",
   });
   const data: unknown = await response.json().catch(() => null);
@@ -88,6 +106,12 @@ export function formatTimestamp(value?: number | null): string {
     dateStyle: "medium",
     timeStyle: "short",
   });
+}
+
+// GA campaign contacts accept an E.164 number or a SIP username, 1-30 characters.
+const CAMPAIGN_DESTINATION = /^(?:\+[0-9]+|[A-Za-z0-9][A-Za-z0-9_.-]*)$/;
+export function isCampaignDestination(value: string): boolean {
+  return value.length >= 1 && value.length <= 30 && CAMPAIGN_DESTINATION.test(value);
 }
 
 export function sessionIsFinal(status?: string): boolean {

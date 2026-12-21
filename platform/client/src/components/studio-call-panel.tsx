@@ -125,7 +125,7 @@ export function StudioCallPanel({
             </CardDescription>
           </div>
           <Badge variant={final ? "muted" : "success"} className="capitalize">
-            {(detail?.status || "STARTING").toLowerCase()}
+            {(detail?.status || "starting").toLowerCase()}
           </Badge>
         </div>
       </CardHeader>
@@ -135,6 +135,11 @@ export function StudioCallPanel({
           {detail?.start_ts != null && <span>Started: {formatTimestamp(detail.start_ts)}</span>}
           {detail?.stop_ts != null && <span>Stopped: {formatTimestamp(detail.stop_ts)}</span>}
           {detail?.message && <span className="sm:col-span-2">Message: {detail.message}</span>}
+          {detail?.failure && (
+            <span className="sm:col-span-2 text-red-400">
+              Failure: {detail.failure.message} <code>({detail.failure.code}{detail.failure.provider ? ` · ${detail.failure.provider}` : ""})</code>
+            </span>
+          )}
         </div>
         {error && <p className="text-amber-400 text-xs">{error} Retrying...</p>}
         {!detail && !error ? (

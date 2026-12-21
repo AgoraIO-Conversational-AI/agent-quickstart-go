@@ -1,4 +1,4 @@
-import { buildProviderParams, defaultProviderValues, ProviderConfigFields, providerValuesFromParams, type ProviderConfigValues } from "@/components/provider-config-fields";
+import { buildProviderParams, credentialFieldName, defaultProviderValues, ProviderConfigFields, providerValuesFromParams, type ProviderConfigValues } from "@/components/provider-config-fields";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -34,7 +34,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { isValidPhoneNumber, PhoneField } from "@/components/phone-field";
 import { Textarea } from "@/components/ui/textarea";
-import { formatTimestamp, v3Fetch, v3ListAll } from "@/components/v3-api";
+import { formatTimestamp, isCampaignDestination, v3Fetch, v3ListAll } from "@/components/v3-api";
 import { cn } from "@/lib/utils";
 
 type AgentSummary = {
@@ -150,7 +150,7 @@ function campaignContactsFromText(value: string): CampaignContact[] {
   if (phoneIndex >= 0) {
     return rows.slice(1).map((values, index) => {
       const phone = values[phoneIndex]?.trim() || "";
-      if (!isValidPhoneNumber(phone)) {
+      if (!isCampaignDestination(phone)) {
         throw new Error(`CSV row ${index + 2} has an invalid phone_number.`);
       }
       // Extra columns become per-contact values for the agent's declared variables.
@@ -171,9 +171,14 @@ function campaignContactsFromText(value: string): CampaignContact[] {
   return rows.map((values, index) => {
     const first = values[0]?.trim() || "";
     const second = values[1]?.trim() || "";
-    const phone = isValidPhoneNumber(second) ? second : first;
-    if (!isValidPhoneNumber(phone)) {
-      throw new Error(`Recipient row ${index + 1} has an invalid phone number.`);
+    // Prefer an E.164 column; otherwise "name,destination" uses the second column.
+    const phone = isValidPhoneNumber(second)
+      ? second
+      : isValidPhoneNumber(first)
+        ? first
+        : second || first;
+    if (!isCampaignDestination(phone)) {
+      throw new Error(`Recipient row ${index + 1} has an invalid phone number or SIP destination.`);
     }
     return phone === second && first
       ? { phone, values: { contact_name: first } }
@@ -201,13 +206,28 @@ function secretReferences(sets: SecretSetSummary[]): string[] {
   );
 }
 
+// Managed credentials are sent as {"mode":"managed"} with no fields (GA rejects
+// "fields": null). BYOK secret references use the vendor's credential field name.
 function credentialFromChoice(
   choice: string,
+  kind: ProviderKind,
+  vendor: string,
 ): Record<string, unknown> | undefined {
   if (choice === KEEP_CREDENTIAL) return undefined;
   if (choice === MANAGED_CREDENTIAL) return { mode: "managed" };
-  return { mode: "byok", fields: { api_key: choice } };
+  return { mode: "byok", fields: { [credentialFieldName(kind, vendor)]: choice } };
 }
+
+// Vendors whose GA provider contract accepts Agora-managed credentials.
+const MANAGED_VENDORS: Record<ProviderKind, ReadonlySet<string>> = {
+  asr: new Set(["ares", "deepgram"]),
+  llm: new Set(["openai"]),
+  tts: new Set(["cartesia", "fishaudio", "minimax", "openai"]),
+};
+
+// Sarvam bulbul:v3 and later reject pitch and loudness.
+const SARVAM_LEGACY_MODELS = new Set(["bulbul:v2"]);
+const MAX_ARES_KEYWORDS = 128;
 
 function choiceFromCredential(value: unknown): string {
   return nestedString(value, ["mode"]) === "byok"
@@ -265,8 +285,9 @@ function alphabetizeProviders<T extends { label: string }>(
   );
 }
 
+// Amazon ASR and TTS need two BYOK credential fields, which this one-secret
+// editor cannot express; configure them through the API instead.
 const ASR_VENDORS = alphabetizeProviders([
-  { value: "amazon", label: "Amazon Transcribe" },
   { value: "ares", label: "ARES" },
   { value: "assemblyai", label: "AssemblyAI" },
   { value: "deepgram", label: "Deepgram" },
@@ -285,7 +306,7 @@ const LLM_VENDORS = alphabetizeProviders([
   { value: "custom", label: "Custom · OpenAI compatible" },
   { value: "dify", label: "Dify" },
   { value: "gemini", label: "Google Gemini" },
-  { value: "google", label: "Google Vertex AI" },
+  { value: "vertexai", label: "Google Vertex AI" },
   { value: "groq", label: "Groq" },
   { value: "openai", label: "OpenAI" },
   { value: "xai", label: "xAI · Grok" },
@@ -294,21 +315,21 @@ const LLM_VENDORS = alphabetizeProviders([
 const LLM_STYLES: Record<string, string> = {
   azure: "openai",
   gemini: "gemini",
-  google: "gemini",
+  vertexai: "gemini",
   anthropic: "anthropic",
   amazon: "bedrock",
   dify: "dify",
   custom: "openai",
 };
 
+// Hume AI TTS is retired in Clause GA and rejected on writes.
 const TTS_VENDORS = alphabetizeProviders([
-  { value: "amazon", label: "Amazon Polly" },
   { value: "cartesia", label: "Cartesia" },
   { value: "deepgram", label: "Deepgram" },
   { value: "elevenlabs", label: "ElevenLabs" },
   { value: "fishaudio", label: "Fish Audio" },
+  { value: "generic_http", label: "Generic HTTP · OpenAI TTS compatible" },
   { value: "google", label: "Google" },
-  { value: "humeai", label: "Hume AI" },
   { value: "microsoft", label: "Microsoft Azure" },
   { value: "minimax", label: "MiniMax" },
   { value: "murf", label: "Murf" },
@@ -840,6 +861,7 @@ export function AgentStudioPanel({
       } else {
         await v3Fetch("secrets", {
           method: "POST",
+          idempotencyKey: crypto.randomUUID(),
           body: JSON.stringify({
             name: setName,
             secrets: { [keyName]: secretValue },
@@ -935,8 +957,22 @@ export function AgentStudioPanel({
   }
 
   function buildAgentBody(): Record<string, unknown> {
+    if (ttsVendor === "humeai") {
+      throw new Error("Hume AI TTS is no longer supported. Select another TTS vendor.");
+    }
     const usable = (choice: string) =>
       Boolean(choice) && (choice !== KEEP_CREDENTIAL || Boolean(selectedAgentId));
+    for (const [kind, vendor, choice] of [
+      ["asr", asrVendor, asrCredential],
+      ["llm", llmVendor, llmCredential],
+      ["tts", ttsVendor, ttsCredential],
+    ] as const) {
+      if (choice === MANAGED_CREDENTIAL && !MANAGED_VENDORS[kind].has(vendor)) {
+        throw new Error(
+          `${kind.toUpperCase()} vendor ${vendor} does not support Agora managed credentials. Choose a stored secret.`,
+        );
+      }
+    }
     if (
       !usable(llmCredential) ||
       (asrVendor !== "ares" && !usable(asrCredential)) ||
@@ -990,6 +1026,45 @@ export function AgentStudioPanel({
         ? { model: ttsModel.trim() }
         : {}),
     };
+    if (
+      ttsVendor === "sarvam" &&
+      !SARVAM_LEGACY_MODELS.has(String(ttsParams.model ?? ""))
+    ) {
+      delete ttsParams.pitch;
+      delete ttsParams.loudness;
+    }
+    if (
+      ttsVendor === "minimax" &&
+      ttsCredential !== MANAGED_CREDENTIAL &&
+      ttsCredential !== KEEP_CREDENTIAL &&
+      !String(ttsParams.group_id ?? "").trim()
+    ) {
+      throw new Error("MiniMax with your own key requires a Group ID.");
+    }
+    if (ttsVendor === "minimax" && ttsCredential === MANAGED_CREDENTIAL) {
+      delete ttsParams.group_id;
+    }
+    // GA managed-model allowlists.
+    if (
+      ttsVendor === "openai" &&
+      ttsCredential === MANAGED_CREDENTIAL &&
+      ttsParams.model !== "tts-1"
+    ) {
+      throw new Error("Agora managed OpenAI TTS supports the tts-1 model only.");
+    }
+    // generic_http takes its endpoint as the stage url, not a params field.
+    let ttsUrl: string | undefined;
+    if (ttsVendor === "generic_http") {
+      ttsUrl = typeof ttsParams.url === "string" ? ttsParams.url : undefined;
+      delete ttsParams.url;
+      if (!ttsUrl) throw new Error("Generic HTTP TTS requires an HTTPS endpoint.");
+    }
+    const aresKeywords = Array.isArray(documentedAsrParams.keywords)
+      ? (documentedAsrParams.keywords as string[])
+      : [];
+    if (asrVendor === "ares" && aresKeywords.length > MAX_ARES_KEYWORDS) {
+      throw new Error(`ARES accepts at most ${MAX_ARES_KEYWORDS} keywords.`);
+    }
 
     // v3 LLM input has typed url/model/style/headers/params; vendor extras go in params.
     const llmParams: Record<string, unknown> = isRecord(llmConfig.params)
@@ -1016,8 +1091,10 @@ export function AgentStudioPanel({
     const withCredential = (
       config: Record<string, unknown>,
       choice: string,
+      kind: ProviderKind,
+      vendor: string,
     ) => {
-      const credential = credentialFromChoice(choice);
+      const credential = credentialFromChoice(choice, kind, vendor);
       return credential ? { ...config, credential } : config;
     };
 
@@ -1035,6 +1112,9 @@ export function AgentStudioPanel({
                 vendor: "ares",
                 language: asrLanguage.trim(),
                 credential: { mode: "managed" },
+                ...(aresKeywords.length > 0
+                  ? { params: { keywords: aresKeywords } }
+                  : {}),
               }
             : withCredential(
                 {
@@ -1043,11 +1123,19 @@ export function AgentStudioPanel({
                   params: asrParams,
                 },
                 asrCredential,
+                "asr",
+                asrVendor,
               ),
-        llm: withCredential(llm, llmCredential),
+        llm: withCredential(llm, llmCredential, "llm", llmVendor),
         tts: withCredential(
-          { vendor: ttsVendor, params: ttsParams },
+          {
+            vendor: ttsVendor,
+            ...(ttsUrl ? { url: ttsUrl } : {}),
+            params: ttsParams,
+          },
           ttsCredential,
+          "tts",
+          ttsVendor,
         ),
         turn_detection: {
           start_of_speech: { type: "vad", prefix_padding_ms: 800 },
@@ -1283,10 +1371,12 @@ export function AgentStudioPanel({
     try {
       const created = await v3Fetch<Partial<CampaignSummary>>("campaigns", {
         method: "POST",
+        idempotencyKey: crypto.randomUUID(),
         body: JSON.stringify({
           name: campaignName.trim(),
           agent_id: selectedAgentId,
-          transport: { type: "telephony", from: selectedPhoneNumberId },
+          // Canonical array form; the Go SDK types transport.from as []string.
+          transport: { type: "telephony", from: [selectedPhoneNumberId] },
           contacts,
           schedule: startImmediately
             ? { mode: "immediate" }
@@ -2069,11 +2159,12 @@ export function AgentStudioPanel({
                         id="llmMaxHistory"
                         type="number"
                         min={1}
+                        max={1024}
                         step={1}
                         value={maxHistory}
                         onChange={(event) =>
                           setMaxHistory(
-                            Math.max(1, Number.parseInt(event.target.value, 10) || 1),
+                            Math.min(1024, Math.max(1, Number.parseInt(event.target.value, 10) || 1)),
                           )
                         }
                       />
@@ -2082,14 +2173,23 @@ export function AgentStudioPanel({
                   const moduleControl =
                     type === "asr" ? (
                       asrVendor === "ares" ? (
-                        <div className="max-w-sm space-y-2">
-                          <Label htmlFor="asrLanguage">Language</Label>
-                          <Input
-                            id="asrLanguage"
-                            value={asrLanguage}
-                            onChange={(event) => setAsrLanguage(event.target.value)}
-                            placeholder="en-US"
-                            required
+                        <div className="space-y-4">
+                          <div className="max-w-sm space-y-2">
+                            <Label htmlFor="asrLanguage">Language</Label>
+                            <Input
+                              id="asrLanguage"
+                              value={asrLanguage}
+                              onChange={(event) => setAsrLanguage(event.target.value)}
+                              placeholder="en-US"
+                              required
+                            />
+                          </div>
+                          <ProviderConfigFields
+                            kind="asr"
+                            vendor="ares"
+                            values={asrProviderValues}
+                            onChange={setAsrProviderValues}
+                            section="settings"
                           />
                         </div>
                       ) : (
@@ -2155,7 +2255,9 @@ export function AgentStudioPanel({
                               Keep the saved BYOK credential
                             </option>
                           )}
-                          <option value={MANAGED_CREDENTIAL}>Agora managed</option>
+                          {(MANAGED_VENDORS[type].has(vendor) || value === MANAGED_CREDENTIAL) && (
+                            <option value={MANAGED_CREDENTIAL}>Agora managed</option>
+                          )}
                           {secretOptions.map((reference) => (
                             <option key={reference} value={reference}>
                               {reference}
@@ -2172,7 +2274,7 @@ export function AgentStudioPanel({
                         </Button>
                         <p className="text-muted-foreground text-xs">
                           Secret references are sent as{" "}
-                          <code>credential.fields.api_key</code>. Saved
+                          <code>credential.fields.{credentialFieldName(type, vendor)}</code>. Saved
                           credentials are write-only, so the editor shows
                           &ldquo;keep&rdquo; until you choose a new one.
                         </p>
@@ -2497,7 +2599,7 @@ export function AgentStudioPanel({
                 required
               />
               <p className="text-muted-foreground text-xs">
-                Enter one E.164 number per line, use name,number, or upload a CSV with a phone_number column. Additional columns become contact values for the agent&apos;s declared variables.
+                Enter one E.164 number or SIP destination per line, use name,number, or upload a CSV with a phone_number column. Additional columns become contact values for the agent&apos;s declared variables.
               </p>
             </div>
             <div className="space-y-4 rounded-xl border border-border bg-muted/15 p-4">

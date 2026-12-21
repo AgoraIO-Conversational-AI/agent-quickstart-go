@@ -22,10 +22,15 @@ import {
 import { cn } from "@/lib/utils";
 
 export function StudioCallHistory({
+  agentId,
   agentName,
   refreshKey,
 }: {
-  /** Session lists have no agent filter, so sessions are matched by agent name. */
+  /**
+   * Session lists have no agent filter. GA session details carry the saved
+   * `agent_id`, which is matched first; `agent_name` is the fallback.
+   */
+  agentId?: string;
   agentName: string;
   refreshKey?: string;
 }) {
@@ -37,7 +42,7 @@ export function StudioCallHistory({
 
   const loadSessions = useCallback(async () => {
     const requestId = ++requestRef.current;
-    if (!agentName) {
+    if (!agentId && !agentName) {
       setSessions([]);
       setError(null);
       return;
@@ -48,7 +53,7 @@ export function StudioCallHistory({
       const page = await v3Fetch(
         "sessions?status=running,stopped,failed&limit=20",
       );
-      // List items carry only id/status/start time; load details for name + analysis.
+      // List items are summaries (id, status, start/create time); load details for agent_id + analysis.
       const summaries = listItems<SessionDetail>(page);
       const details = await Promise.all(
         summaries.map((summary) =>
@@ -58,8 +63,15 @@ export function StudioCallHistory({
         ),
       );
       const next = details
-        .filter((session) => session.agent_name === agentName)
-        .sort((a, b) => (b.start_ts || 0) - (a.start_ts || 0));
+        .filter((session) =>
+          agentId && session.agent_id
+            ? session.agent_id === agentId
+            : session.agent_name === agentName,
+        )
+        .sort(
+          (a, b) =>
+            (b.start_ts ?? b.create_ts ?? 0) - (a.start_ts ?? a.create_ts ?? 0),
+        );
       if (requestRef.current === requestId) setSessions(next);
     } catch (loadError) {
       if (requestRef.current === requestId) {
@@ -70,7 +82,7 @@ export function StudioCallHistory({
     } finally {
       if (requestRef.current === requestId) setLoading(false);
     }
-  }, [agentName]);
+  }, [agentId, agentName]);
 
   useEffect(() => {
     void loadSessions();
@@ -132,13 +144,18 @@ export function StudioCallHistory({
                         {session.agent_session_id}
                       </p>
                       <p className="text-muted-foreground mt-1 text-xs">
-                        {formatTimestamp(session.start_ts)}
+                        {formatTimestamp(session.start_ts ?? session.create_ts)}
                         {session.stop_ts != null && session.start_ts != null
                           ? ` · ${Math.max(0, Math.round((session.stop_ts - session.start_ts) / (session.start_ts > 10_000_000_000 ? 1000 : 1)))}s`
                           : ""}
                       </p>
                       {session.message && (
                         <p className="text-muted-foreground mt-1 text-xs">{session.message}</p>
+                      )}
+                      {session.failure && (
+                        <p className="mt-1 text-xs text-red-400">
+                          {session.failure.message} ({session.failure.code})
+                        </p>
                       )}
                     </div>
                     <Badge

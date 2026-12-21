@@ -48,10 +48,17 @@ func stubV3(t *testing.T, handler func(r *http.Request) (int, http.Header, strin
 }
 
 func serve(router *gin.Engine, method, path, body string) *httptest.ResponseRecorder {
+	return serveWithHeaders(router, method, path, body, nil)
+}
+
+func serveWithHeaders(router *gin.Engine, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
 	response := httptest.NewRecorder()
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
 	if body != "" {
 		request.Header.Set("Content-Type", "application/json")
+	}
+	for key, value := range headers {
+		request.Header.Set(key, value)
 	}
 	router.ServeHTTP(response, request)
 	return response
@@ -207,7 +214,175 @@ func TestV3RetrieveSessionOnRegionalOrigin(t *testing.T) {
 	})
 	t.Setenv("AGORA_AGENTS_V3_BASE_URL", "https://jp.agents.api.agora.io")
 	response := serve(router, http.MethodGet, "/api/v3/sessions/s1", "")
-	if response.Code != 200 || !strings.Contains(response.Body.String(), `"status":"STOPPED"`) {
+	// Clause GA returns lowercase session status values; the SDK keeps them lowercase.
+	if response.Code != 200 || !strings.Contains(response.Body.String(), `"status":"stopped"`) {
 		t.Fatalf("unexpected session detail %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestCallReportsLowercaseStartingStatus(t *testing.T) {
+	router, _ := stubV3(t, func(*http.Request) (int, http.Header, string) {
+		return 201, nil, `{"agent_session_id":"s1","agent_id":"a1","agent_name":"Support","status":"STARTING","create_ts":1,"start_ts":null,"stop_ts":null,"labels":{},"failure":null}`
+	})
+	response := serve(router, http.MethodPost, "/api/call", `{"to":"+12025550123","agentId":"a1","phoneNumberId":"n1"}`)
+	if response.Code != 200 || !strings.Contains(response.Body.String(), `"status":"starting"`) {
+		t.Fatalf("unexpected call response: %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestV3CreatePreservesUpstreamCreatedStatus(t *testing.T) {
+	router, _ := stubV3(t, func(*http.Request) (int, http.Header, string) {
+		return 201, nil, `{"agent_id":"a1","agent_name":"Support","create_ts":1,"update_ts":1}`
+	})
+	response := serve(router, http.MethodPost, "/api/v3/agents", `{"agent_name":"Support"}`)
+	if response.Code != http.StatusCreated || !strings.Contains(response.Body.String(), `"agent_id":"a1"`) {
+		t.Fatalf("got %d %s, want 201", response.Code, response.Body.String())
+	}
+}
+
+func TestV3ForwardsOptionalIdempotencyKey(t *testing.T) {
+	var keys []string
+	router, requests := stubV3(t, func(r *http.Request) (int, http.Header, string) {
+		keys = append(keys, r.Header.Get("Idempotency-Key"))
+		if strings.HasSuffix(r.URL.Path, "/secrets") {
+			return 201, nil, `{"name":"providers","keys":[{"key":"k","create_ts":1,"update_ts":1}],"create_ts":1,"update_ts":1}`
+		}
+		return 201, nil, `{"campaign_id":"c1","name":"Follow-up","status":"scheduled"}`
+	})
+	key := map[string]string{"Idempotency-Key": "6f1c1d0e-6c1b-4f53-9a43-5d0f4f0d2b8e"}
+	if response := serveWithHeaders(router, http.MethodPost, "/api/v3/secrets", `{"name":"providers","secrets":{"k":"v"}}`, key); response.Code != http.StatusCreated {
+		t.Fatalf("secret create: %d %s", response.Code, response.Body.String())
+	}
+	if response := serve(router, http.MethodPost, "/api/v3/secrets", `{"name":"providers","secrets":{"k":"v"}}`); response.Code != http.StatusCreated {
+		t.Fatalf("secret create without key: %d %s", response.Code, response.Body.String())
+	}
+	campaign := `{"name":"Follow-up","agent_id":"a1","transport":{"type":"telephony","from":["n1"]},"contacts":[{"phone":"+12025550123"},{"phone":"alice.ext-1001"}],"schedule":{"mode":"immediate"}}`
+	if response := serveWithHeaders(router, http.MethodPost, "/api/v3/campaigns", campaign, key); response.Code != http.StatusCreated {
+		t.Fatalf("campaign create: %d %s", response.Code, response.Body.String())
+	}
+	if len(*requests) != 3 || keys[0] != key["Idempotency-Key"] || keys[1] != "" || keys[2] != key["Idempotency-Key"] {
+		t.Fatalf("unexpected idempotency keys %q for %#v", keys, *requests)
+	}
+	// Clause GA accepts non-E.164 campaign destinations such as SIP user parts.
+	if !strings.Contains((*requests)[2].Body, `"phone":"alice.ext-1001"`) {
+		t.Fatalf("campaign contacts were not forwarded: %s", (*requests)[2].Body)
+	}
+}
+
+func TestV3SessionActions(t *testing.T) {
+	router, requests := stubV3(t, func(*http.Request) (int, http.Header, string) {
+		return 200, nil, `{"agent_session_id":"s1","channel":"room","start_ts":1}`
+	})
+	cases := []struct{ action, body, sent string }{
+		{"speak", `{"text":"One moment please.","if_busy":"queue","interruption":"off"}`, `{"text":"One moment please.","if_busy":"queue","interruption":"off"}`},
+		{"inject", `{"messages":[{"role":"user","content":"What's my balance?"}],"if_busy":{"speaking":"interrupt"}}`, `{"messages":[{"role":"user","content":"What's my balance?"}],"if_busy":{"speaking":"interrupt"}}`},
+		{"interrupt", "", ""},
+	}
+	for i, tc := range cases {
+		response := serve(router, http.MethodPost, "/api/v3/sessions/s1/"+tc.action, tc.body)
+		if response.Code != 200 || !strings.Contains(response.Body.String(), `"agent_session_id":"s1"`) {
+			t.Fatalf("%s: %d %s", tc.action, response.Code, response.Body.String())
+		}
+		got := (*requests)[i]
+		if got.Method != http.MethodPost || got.Path != "/conversational-ai/v1/projects/app/sessions/s1:"+tc.action || strings.TrimSpace(got.Body) != tc.sent {
+			t.Fatalf("%s: unexpected upstream request %#v", tc.action, got)
+		}
+	}
+	invalid := []struct{ path, body string }{
+		{"/api/v3/sessions/s1/inject", `{"messages":[{"role":"assistant","content":"hi"}]}`},
+		{"/api/v3/sessions/s1/speak", `{"text":"   "}`},
+		{"/api/v3/sessions/s1/speak", `{"text":"hi","if_busy":"merge"}`},
+		{"/api/v3/sessions/s1/interrupt", `{"reason":"x"}`},
+	}
+	for _, tc := range invalid {
+		if response := serve(router, http.MethodPost, tc.path, tc.body); response.Code != http.StatusBadRequest {
+			t.Errorf("%s %s: got %d %s, want 400", tc.path, tc.body, response.Code, response.Body.String())
+		}
+	}
+	if response := serve(router, http.MethodGet, "/api/v3/sessions/s1/speak", ""); response.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET action: got %d, want 405", response.Code)
+	}
+	if len(*requests) != len(cases) {
+		t.Fatalf("invalid actions reached the upstream API: %#v", *requests)
+	}
+}
+
+func TestV3SessionListUsesGAFilters(t *testing.T) {
+	router, requests := stubV3(t, func(*http.Request) (int, http.Header, string) {
+		return 200, nil, `{"data":{"count":0,"list":[]},"has_more":false,"next_cursor":null}`
+	})
+	response := serve(router, http.MethodGet, "/api/v3/sessions?status=RUNNING,stopped&order=create_ts.desc&limit=20", "")
+	if response.Code != 200 {
+		t.Fatalf("unexpected response: %d %s", response.Code, response.Body.String())
+	}
+	query := (*requests)[0].Query
+	if strings.Contains(query, "order") || !strings.Contains(query, "status=running%2Cstopped") {
+		t.Fatalf("unexpected session list query %q", query)
+	}
+	if response := serve(router, http.MethodGet, "/api/v3/sessions?status=done", ""); response.Code != http.StatusBadRequest {
+		t.Fatalf("invalid status filter: got %d, want 400", response.Code)
+	}
+}
+
+func TestV3NumberPatchPassesGAInbound(t *testing.T) {
+	router, requests := stubV3(t, func(*http.Request) (int, http.Header, string) {
+		return 200, http.Header{"Etag": []string{`"v1"`}}, `{"number_id":"n1","number":"+12025550123","inbound":null,"create_ts":1}`
+	})
+	bind := `{"inbound":{"agent_id":"a1","call_policy":{"max_call_duration_ms":1800000,"transfer_enabled":true,"transfer":[{"to":"+12025550100","condition":"The caller asks for a person."}]}}}`
+	if response := serve(router, http.MethodPatch, "/api/v3/numbers/n1", bind); response.Code != 200 {
+		t.Fatalf("bind: %d %s", response.Code, response.Body.String())
+	}
+	if response := serve(router, http.MethodPatch, "/api/v3/numbers/n1", `{"inbound":null}`); response.Code != 200 {
+		t.Fatalf("unbind: %d %s", response.Code, response.Body.String())
+	}
+	if len(*requests) != 4 || (*requests)[1].IfMatch != `"v1"` || (*requests)[3].Body != `{"inbound":null}` {
+		t.Fatalf("unexpected number requests %#v", *requests)
+	}
+	var sent map[string]any
+	_ = json.Unmarshal([]byte((*requests)[1].Body), &sent)
+	inbound := jsonObject(sent["inbound"])
+	if inbound["agent_id"] != "a1" || jsonObject(inbound["call_policy"])["max_call_duration_ms"] != float64(1800000) {
+		t.Fatalf("unexpected bind body %s", (*requests)[1].Body)
+	}
+}
+
+// studioAgentBody mirrors buildAgentBody in agent-studio-panel.tsx.
+const studioAgentBody = `{"agent_name":"Outbound concierge","instructions":"Be brief.","greeting":{"mode":"text","text":"Hello"},"variables":{"call_outcome":{"type":"str","extract":true,"description":"Outcome"}},"pipeline":{"mode":"cascaded","asr":{"vendor":"ares","language":"en-US","credential":{"mode":"managed"},"params":{"keywords":["Agora"]}},"llm":{"vendor":"openai","style":"openai","max_history":10,"failure_message":"Please hold on a second.","url":"https://api.openai.com/v1/chat/completions","params":{"model":"gpt-4o-mini"},"credential":{"mode":"managed"}},"tts":{"vendor":"minimax","params":{"url":"wss://api-uw.minimax.io/ws/v1/t2a_v2","model":"speech-2.8-turbo","voice_setting":{"voice_id":"English_radiant_girl","speed":1},"audio_setting":{"sample_rate":24000}},"credential":{"mode":"managed"}},"turn_detection":{"start_of_speech":{"type":"vad","prefix_padding_ms":800},"end_of_speech":{"type":"vad","silence_duration_ms":480},"interruption":{"mode":"start_of_speech"}},"silence_config":{"enabled":true,"action":"think","content":"politely ask if the user is still online","timeout_ms":10000}}}`
+
+func TestV3StudioAgentBodiesPassSDKValidation(t *testing.T) {
+	router, requests := stubV3(t, func(r *http.Request) (int, http.Header, string) {
+		status := 200
+		if r.Method == http.MethodPost {
+			status = 201
+		}
+		return status, http.Header{"Etag": []string{`"v1"`}}, `{"agent_id":"a1","agent_name":"Outbound concierge","create_ts":1,"update_ts":1}`
+	})
+	if response := serve(router, http.MethodPost, "/api/v3/agents", studioAgentBody); response.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", response.Code, response.Body.String())
+	}
+	// A merge patch switching a BYOK Deepgram ASR to managed ARES: removed keys
+	// become null, the managed credential has no fields, and pipeline is never null.
+	patch := `{"agent_name":"Outbound concierge","pipeline":{"mode":"cascaded","asr":{"vendor":"ares","language":"en-US","credential":{"mode":"managed"},"params":null},"tts":{"vendor":"minimax","credential":{"mode":"managed"},"params":{"voice_setting":{"voice_id":"English_radiant_girl","speed":1}}}}}`
+	if response := serve(router, http.MethodPatch, "/api/v3/agents/a1", patch); response.Code != http.StatusOK {
+		t.Fatalf("patch: %d %s", response.Code, response.Body.String())
+	}
+	if len(*requests) != 3 || strings.Contains((*requests)[2].Body, `"fields"`) || strings.Contains((*requests)[2].Body, `"pipeline":null`) {
+		t.Fatalf("unexpected agent requests %#v", *requests)
+	}
+	// GA: pipeline is optional but never null, and never an empty object on create.
+	if response := serve(router, http.MethodPatch, "/api/v3/agents/a1", `{"pipeline":null}`); response.Code != http.StatusBadRequest {
+		t.Errorf("patch pipeline null: got %d %s, want 400", response.Code, response.Body.String())
+	}
+	if response := serve(router, http.MethodPost, "/api/v3/agents", `{"agent_name":"Empty","pipeline":{}}`); response.Code != http.StatusBadRequest {
+		t.Errorf("create empty pipeline: got %d %s, want 400", response.Code, response.Body.String())
+	}
+	writes := 0
+	for _, request := range *requests {
+		if request.Method != http.MethodGet {
+			writes++
+		}
+	}
+	if writes != 2 {
+		t.Fatalf("invalid pipelines were written upstream: %#v", *requests)
 	}
 }

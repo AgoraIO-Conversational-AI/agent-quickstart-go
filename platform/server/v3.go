@@ -150,11 +150,18 @@ func etag[T any](response *v3.Response[T], err error) (string, error) {
 	return response.ETag, nil
 }
 
+// upstreamResult keeps the upstream success status (for example 201 on create)
+// alongside the decoded body.
+type upstreamResult struct {
+	status int
+	body   any
+}
+
 func body[T any](response *v3.Response[T], err error) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return response.Body, nil
+	return upstreamResult{status: response.StatusCode, body: response.Body}, nil
 }
 
 func listOptions(query url.Values) (v3.ListOptions, error) {
@@ -195,17 +202,36 @@ func sessionListOptions(query url.Values) (v3.SessionListOptions, error) {
 	if err != nil {
 		return v3.SessionListOptions{}, err
 	}
-	// Sessions do not support ordering.
+	// GA session list has no order parameter; the SDK rejects a non-empty Order.
 	base.Order = ""
 	return v3.SessionListOptions{ListOptions: base, Channel: query.Get("channel"), Status: query.Get("status"), StartedAfter: after, StartedBefore: before}, nil
 }
 
 // v3Dispatch is the route table: (resource, method, id, action) -> SDK call.
-func v3Dispatch(ctx context.Context, api *v3.Client, method, resource, id, action string, query url.Values, raw []byte) (any, error) {
+// idempotencyKey is the caller's optional Idempotency-Key header; it is
+// forwarded on the creates that accept one (secrets and campaigns).
+func v3Dispatch(ctx context.Context, api *v3.Client, method, resource, id, action string, query url.Values, raw []byte, idempotencyKey string) (any, error) {
 	if action != "" {
 		switch {
 		case resource == "sessions" && action == "stop":
 			return body(api.Sessions.Stop(ctx, id))
+		case resource == "sessions" && action == "interrupt":
+			if len(bytes.TrimSpace(raw)) > 0 {
+				return nil, &routeError{http.StatusBadRequest, "Interrupt takes no request body."}
+			}
+			return body(api.Sessions.Interrupt(ctx, id))
+		case resource == "sessions" && action == "speak":
+			input, err := decode[v3.SpeakActionRequest](raw)
+			if err != nil {
+				return nil, err
+			}
+			return body(api.Sessions.Speak(ctx, id, input))
+		case resource == "sessions" && action == "inject":
+			input, err := decode[v3.InjectActionRequest](raw)
+			if err != nil {
+				return nil, err
+			}
+			return body(api.Sessions.Inject(ctx, id, input))
 		case resource == "campaigns" && action == "pause":
 			return body(api.Campaigns.Pause(ctx, id))
 		case resource == "campaigns" && action == "resume":
@@ -258,7 +284,8 @@ func v3Dispatch(ctx context.Context, api *v3.Client, method, resource, id, actio
 		if err != nil {
 			return nil, err
 		}
-		return body(api.Secrets.Create(ctx, input, ""))
+		// POST /secrets accepts an optional Idempotency-Key.
+		return body(api.Secrets.Create(ctx, input, idempotencyKey))
 	case "secrets GET id":
 		return body(api.Secrets.Get(ctx, id))
 	case "secrets PATCH id":
@@ -312,7 +339,7 @@ func v3Dispatch(ctx context.Context, api *v3.Client, method, resource, id, actio
 		if err != nil {
 			return nil, err
 		}
-		return body(api.Campaigns.Create(ctx, input))
+		return body(api.Campaigns.Create(ctx, input, v3.CampaignWriteOptions{IdempotencyKey: idempotencyKey}))
 	case "campaigns GET id":
 		return body(api.Campaigns.Get(ctx, id))
 	case "campaigns PATCH id":
@@ -342,12 +369,15 @@ func v3Dispatch(ctx context.Context, api *v3.Client, method, resource, id, actio
 
 var v3Resources = map[string]bool{"agents": true, "secrets": true, "numbers": true, "campaigns": true, "sessions": true}
 
+// sessionActions are the POST /sessions/{id}:<action> operations.
+var sessionActions = map[string]bool{"stop": true, "speak": true, "inject": true, "interrupt": true}
+
 // v3RouteShapeError rejects disallowed method/path shapes before any credentials are needed.
 func v3RouteShapeError(method, resource, action string) error {
 	switch {
 	case action != "" && method != http.MethodPost:
 		return errMethodNotAllowed
-	case action != "" && !(resource == "sessions" && action == "stop") &&
+	case action != "" && !(resource == "sessions" && sessionActions[action]) &&
 		!(resource == "campaigns" && (action == "pause" || action == "resume" || action == "cancel")):
 		return errUnknownEndpoint
 	case action == "" && resource == "sessions" && method != http.MethodGet:
@@ -377,9 +407,18 @@ func v3Handler(settings Settings) gin.HandlerFunc {
 			return
 		}
 		raw, _ := c.GetRawData()
-		result, err := v3Dispatch(c.Request.Context(), api, c.Request.Method, resource, c.Param("id"), c.Param("action"), c.Request.URL.Query(), raw)
+		idempotencyKey := strings.TrimSpace(c.GetHeader("Idempotency-Key"))
+		result, err := v3Dispatch(c.Request.Context(), api, c.Request.Method, resource, c.Param("id"), c.Param("action"), c.Request.URL.Query(), raw, idempotencyKey)
 		if err != nil {
 			writeV3Error(c, err)
+			return
+		}
+		if upstream, ok := result.(upstreamResult); ok {
+			status := upstream.status
+			if status < http.StatusOK || status >= http.StatusMultipleChoices {
+				status = http.StatusOK
+			}
+			c.JSON(status, upstream.body)
 			return
 		}
 		c.JSON(http.StatusOK, result)
@@ -425,9 +464,10 @@ func callHandler(settings Settings) gin.HandlerFunc {
 			writeV3Error(c, err)
 			return
 		}
-		status := started.Body.Status
+		// GA sessions report lowercase status values.
+		status := strings.ToLower(started.Body.Status)
 		if status == "" {
-			status = "STARTING"
+			status = v3.SessionStatusStarting
 		}
 		log.Printf("v3_outbound_call_ok agentId=%s agentSessionId=%s status=%s", agentID, started.Body.AgentSessionID, status)
 		c.JSON(http.StatusOK, gin.H{"ok": true, "agentSessionId": started.Body.AgentSessionID, "status": status})

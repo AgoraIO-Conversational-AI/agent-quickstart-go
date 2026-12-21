@@ -2,7 +2,7 @@
 
 Gin-based Agora Conversational AI backend using the official Go SDK: `github.com/AgoraIO/agora-agents-go/v2`.
 
-> **v3 preview SDK.** `go.mod` pins the v3 preview by pseudo-version (`v2.21.1-0.20261218045941-64b54ca90fe7`), because the Go preview is not tagged. Agents start through the v3 session API preview, which is US-only (`option.AreaUS`).
+> **v3 preview SDK.** `go.mod` pins the v3 preview by pseudo-version (`v2.21.1-0.20261219155844-45d1c0c8f63d`), because the Go preview is not tagged. Agents start through the v3 session API preview, which is US-only (`option.AreaUS`).
 
 ## Quick Start
 
@@ -105,7 +105,7 @@ agora quickstart env write .
 
 `/startAgent` starts an ephemeral v3 session (`agent.CreateSession`: unsaved config, `IdleTimeout` 30 s, `MaxDuration` 3600 s, `AudioScenario` `"chorus"`) and returns the session ID as `agent_id`. `/stopAgent` stops the in-memory session, or falls back to `client.Sessions.Stop`; 404 and 409 `TaskNotRunning` / `TaskConflict` count as already stopped. RTM is the only data channel on v3 sessions; agent metrics and error events are not delivered in this preview, and interrupt / speak / think are not available on Platform sessions.
 
-The backend uses the same managed provider chain as the web deployment path: Deepgram `nova-3`, OpenAI `gpt-4o-mini`, and MiniMax `speech_2_6_turbo`.
+The backend uses the same managed provider chain as the web deployment path: Deepgram `nova-3`, OpenAI `gpt-4o-mini`, and MiniMax `speech-2.6-turbo`.
 
 Manual checks:
 

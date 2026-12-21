@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/AgoraIO/agora-agents-go/v2/core"
+	v3 "github.com/AgoraIO/agora-agents-go/v2/v3"
 )
 
 // tokenServices maps AccessToken2 service type to account (RTC = 1, RTM = 2, ConvoAI = 9).
@@ -94,6 +95,12 @@ func TestSessionAlreadyStopped(t *testing.T) {
 		{"not running", apiError(http.StatusConflict, `{"reason":"TaskNotRunning"}`), true},
 		{"stopping", apiError(http.StatusConflict, `{"reason":"TaskConflict"}`), true},
 		{"other conflict", apiError(http.StatusConflict, `{"reason":"IdempotencyKeyConflict"}`), false},
+		// The v3 sessions client returns *v3.APIError with the parsed GA reason.
+		{"v3 not found", &v3.APIError{StatusCode: http.StatusNotFound, Reason: "TaskNotFound"}, true},
+		{"v3 not running", &v3.APIError{StatusCode: http.StatusConflict, Reason: "TaskNotRunning"}, true},
+		{"v3 stopping", &v3.APIError{StatusCode: http.StatusConflict, Reason: "TaskConflict"}, true},
+		{"v3 idempotency conflict", &v3.APIError{StatusCode: http.StatusConflict, Reason: "IdempotencyKeyConflict"}, false},
+		{"v3 server error", &v3.APIError{StatusCode: http.StatusInternalServerError, Reason: "InternalError"}, false},
 		{"server error", apiError(http.StatusInternalServerError, `{"reason":"InternalError"}`), false},
 		{"transport error", errors.New("connection reset"), false},
 		{"nil", nil, false},
@@ -122,10 +129,12 @@ func TestStartAndStopUseEphemeralSessionAPI(t *testing.T) {
 				_, _ = w.Write([]byte(`{"reason":"TaskNotRunning"}`))
 				return
 			}
-			_, _ = w.Write([]byte(`{"agent_session_id":"sess-1","status":"stopping","create_ts":1,"stop_ts":null,"failure":null}`))
+			_, _ = w.Write([]byte(`{"agent_session_id":"sess-1","agent_id":null,"agent_name":"","status":"stopping","create_ts":1,"start_ts":2,"stop_ts":null,"labels":{},"failure":null}`))
 			return
 		}
-		_, _ = w.Write([]byte(`{"agent_session_id":"sess-1","status":"STARTING","create_ts":1}`))
+		// Clause GA: session start returns 201 with the unified lowercase Session.
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"agent_session_id":"sess-1","agent_id":null,"agent_name":"","status":"starting","create_ts":1,"start_ts":null,"stop_ts":null,"labels":{},"failure":null}`))
 	}))
 	defer stub.Close()
 
@@ -151,11 +160,23 @@ func TestStartAndStopUseEphemeralSessionAPI(t *testing.T) {
 		t.Fatalf("expected an ephemeral session start, got %v", keys(requests))
 	}
 	agent, _ := body["agent"].(map[string]any)
+	if pipeline, ok := agent["pipeline"]; !ok || pipeline == nil {
+		t.Fatal("expected an explicit cascaded pipeline, never null")
+	}
 	greeting, _ := agent["greeting"].(map[string]any)
 	pipeline, _ := agent["pipeline"].(map[string]any)
 	llm, _ := pipeline["llm"].(map[string]any)
 	if greeting["text"] != defaultGreeting || llm["max_history"] != float64(50) || llm["failure_message"] != "Please wait a moment." {
 		t.Fatal("missing agent greeting or LLM settings")
+	}
+	tts, _ := pipeline["tts"].(map[string]any)
+	ttsParams, _ := tts["params"].(map[string]any)
+	voice, _ := ttsParams["voice_setting"].(map[string]any)
+	if tts["vendor"] != "minimax" || ttsParams["model"] != "speech-2.6-turbo" || voice["speed"] != float64(1) {
+		t.Fatalf("expected managed MiniMax speech-2.6-turbo with voice_setting.speed 1, got %v", tts)
+	}
+	if credential, _ := tts["credential"].(map[string]any); credential["mode"] != "managed" || credential["fields"] != nil {
+		t.Fatalf("expected a managed TTS credential without fields, got %v", tts["credential"])
 	}
 	detection, _ := pipeline["turn_detection"].(map[string]any)
 	for _, boundary := range []string{"start_of_speech", "end_of_speech"} {
@@ -192,6 +213,56 @@ func TestStartAndStopUseEphemeralSessionAPI(t *testing.T) {
 	}
 	if _, ok := requests[prefix+"/gone:stop"]; !ok {
 		t.Fatal("expected direct stop by session ID without a local handle")
+	}
+}
+
+// TestStartRejectsPlatformLimitsLocally checks the GA channel and UID caps
+// before any request reaches the Platform API.
+func TestStartRejectsPlatformLimitsLocally(t *testing.T) {
+	var calls int
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer stub.Close()
+	t.Setenv("AGORA_AGENTS_V3_BASE_URL", stub.URL)
+	t.Setenv("AGORA_APP_ID", "0123456789abcdef0123456789abcdef")
+	t.Setenv("AGORA_APP_CERTIFICATE", "fedcba9876543210fedcba9876543210")
+	service, err := newAgentService()
+	if err != nil {
+		t.Fatalf("newAgentService returned error: %v", err)
+	}
+	router := newRouter(service)
+	cases := []struct{ body, detail string }{
+		{`{"channelName":"` + strings.Repeat("c", 65) + `","rtcUid":1,"userUid":2}`, errChannelNameTooLong},
+		{`{"channelName":"room","rtcUid":2147483648,"userUid":2}`, errAgentUIDTooLarge},
+		{`{"channelName":"room","rtcUid":1,"userUid":2147483648}`, errUserUIDTooLarge},
+	}
+	for _, tc := range cases {
+		request := httptest.NewRequest(http.MethodPost, "/startAgent", strings.NewReader(tc.body))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		var payload map[string]any
+		_ = json.Unmarshal(response.Body.Bytes(), &payload)
+		if response.Code != http.StatusBadRequest || payload["detail"] != tc.detail {
+			t.Errorf("%s: got %d %s, want 400 %q", tc.body, response.Code, response.Body.String(), tc.detail)
+		}
+	}
+	for _, query := range []string{"?channel=" + strings.Repeat("c", 65), "?uid=2147483648"} {
+		request := httptest.NewRequest(http.MethodGet, "/get_config"+query, nil)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusBadRequest {
+			t.Errorf("get_config%s: got %d %s, want 400", query, response.Code, response.Body.String())
+		}
+	}
+	// The boundary values themselves are accepted.
+	if _, err := service.generateConfig(strings.Repeat("c", 64), 2147483647); err != nil {
+		t.Fatalf("expected 64-byte channel and UID 2147483647 to be accepted: %v", err)
+	}
+	if calls != 0 {
+		t.Fatalf("limit violations reached the Platform API %d times", calls)
 	}
 }
 

@@ -17,6 +17,7 @@ import (
 	"github.com/AgoraIO/agora-agents-go/v2/agentkit/vendors"
 	"github.com/AgoraIO/agora-agents-go/v2/core"
 	"github.com/AgoraIO/agora-agents-go/v2/option"
+	v3 "github.com/AgoraIO/agora-agents-go/v2/v3"
 )
 
 const (
@@ -27,6 +28,11 @@ Agora is a real-time communications company. The product you represent is the Ag
 If you do not know a specific fact about Agora, say so plainly and suggest checking docs.agora.io. Keep most replies to one or two sentences unless the user explicitly asks for more detail.
 `
 	defaultGreeting = "Hi there! I'm Ada, your virtual assistant from Agora. How can I help?"
+
+	// Platform session limits: RTC channel names are at most 64 bytes and
+	// numeric RTC UIDs are at most 2147483647.
+	maxChannelBytes = 64
+	maxRTCUID       = 2147483647
 )
 
 type agentService struct {
@@ -61,24 +67,43 @@ func (s v3SessionStopper) Stop(ctx context.Context, sessionID string) error {
 // sessionAlreadyStopped reports 404 TaskNotFound, or 409 TaskNotRunning / TaskConflict:
 // the session is gone or already stopping, so a stop request has nothing left to do.
 func sessionAlreadyStopped(err error) bool {
-	var apiErr *core.APIError
-	if !errors.As(err, &apiErr) {
-		return false
+	var apiErr *v3.APIError
+	if errors.As(err, &apiErr) {
+		return stopReasonMeansStopped(apiErr.StatusCode, apiErr.Reason)
 	}
-	if apiErr.StatusCode == http.StatusNotFound {
-		return true
-	}
-	if apiErr.StatusCode != http.StatusConflict || apiErr.Unwrap() == nil {
+	// Fall back to the raw transport error for callers outside the v3 package.
+	var coreErr *core.APIError
+	if !errors.As(err, &coreErr) {
 		return false
 	}
 	var payload struct {
 		Reason string `json:"reason"`
 	}
-	if json.Unmarshal([]byte(apiErr.Unwrap().Error()), &payload) != nil {
+	if coreErr.Unwrap() != nil {
+		_ = json.Unmarshal([]byte(coreErr.Unwrap().Error()), &payload)
+	}
+	return stopReasonMeansStopped(coreErr.StatusCode, payload.Reason)
+}
+
+func stopReasonMeansStopped(status int, reason string) bool {
+	switch status {
+	case http.StatusNotFound:
+		return true
+	case http.StatusConflict:
+		return reason == "TaskNotRunning" || reason == "TaskConflict"
+	default:
 		return false
 	}
-	return payload.Reason == "TaskNotRunning" || payload.Reason == "TaskConflict"
 }
+
+// Validation messages for the Platform session limits; main.go maps them to 400.
+const (
+	errChannelTooLong     = "channel must not exceed 64 bytes"
+	errUIDTooLarge        = "uid must not exceed 2147483647"
+	errChannelNameTooLong = "channel_name must not exceed 64 bytes"
+	errAgentUIDTooLarge   = "agent_uid must not exceed 2147483647"
+	errUserUIDTooLarge    = "user_uid must not exceed 2147483647"
+)
 
 type sessionStopper interface {
 	Stop(ctx context.Context) error
@@ -123,6 +148,9 @@ func newAgentService() (*agentService, error) {
 }
 
 func (s *agentService) generateConfig(channel string, uid int) (*configData, error) {
+	if uid > maxRTCUID {
+		return nil, errors.New(errUIDTooLarge)
+	}
 	userUID := uid
 	if userUID <= 0 {
 		userUID = randomInt(1000, 9999999)
@@ -131,6 +159,9 @@ func (s *agentService) generateConfig(channel string, uid int) (*configData, err
 	channelName := strings.TrimSpace(channel)
 	if channelName == "" {
 		channelName = generateChannelName()
+	}
+	if len(channelName) > maxChannelBytes {
+		return nil, errors.New(errChannelTooLong)
 	}
 
 	agentUID := randomInt(10000000, 99999999)
@@ -201,8 +232,9 @@ func (s *agentService) ada() *agentkit.Agent {
 			Model:    "nova-3",
 			Language: "en",
 		})).
+		// Managed MiniMax accepts only the canonical speech-2.6-turbo / speech-2.8-turbo IDs.
 		WithTts(vendors.NewMiniMaxTTS(vendors.MiniMaxTTSOptions{
-			Model:   "speech_2_6_turbo",
+			Model:   "speech-2.6-turbo",
 			VoiceID: "English_captivating_female1",
 		}))
 }
@@ -218,9 +250,18 @@ func (s *agentService) start(channelName string, agentUID, userUID int) (*startA
 	if userUID <= 0 {
 		return nil, errors.New("user_uid is required and cannot be empty")
 	}
+	if len(channelName) > maxChannelBytes {
+		return nil, errors.New(errChannelNameTooLong)
+	}
+	if agentUID > maxRTCUID {
+		return nil, errors.New(errAgentUIDTooLarge)
+	}
+	if userUID > maxRTCUID {
+		return nil, errors.New(errUserUIDTooLarge)
+	}
 
 	idleTimeout := 30
-	maxDuration := 3600 // hard stop after one hour (seconds)
+	maxDuration := 3600 // hard stop after one hour (seconds); the API allows up to 72 hours
 	// An ephemeral session runs this configuration once without saving it.
 	session := s.ada().CreateSession(agentkit.CreateSessionOptions{
 		Channel:       channelName,

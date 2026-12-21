@@ -5,8 +5,8 @@ Run the commands below from `platform/`. For the browser voice agent, see the [R
 A standalone web application for managing Agora Conversational AI v3
 resources and testing outbound voice agents.
 
-> **v3 preview.** The backend uses the low-level `v3` package of the
-> Agora Agents Go SDK (`github.com/AgoraIO/agora-agents-go/v2/v3`).
+The backend uses the low-level `platform` package of the Agora Agents Go SDK
+3.0.0 (`github.com/AgoraIO/agora-agents-go/v3/platform`).
 
 The frontend is React 19 with Vite, TypeScript, Tailwind CSS, and
 TanStack Router. The backend is Go 1.21+ with Gin. The two run as separate
@@ -163,7 +163,7 @@ launcher and direct-server overrides.
 | `AGORA_APP_ID` | Yes | Initial/fallback Agora project before a server-signed project selection is stored |
 | `AGORA_CUSTOMER_ID` | Yes | Server-side Basic authentication username (v3 API and console API) |
 | `AGORA_CUSTOMER_SECRET` | Yes | Server-side Basic authentication password (v3 API and console API) |
-| `AGORA_AGENTS_V3_BASE_URL` | No | v3 API origin, read by the SDK; defaults to `https://preview.ai.agora.io` |
+| `AGORA_AGENTS_V3_BASE_URL` | No | v3 API origin, read by the SDK; defaults to `https://agents.api.agora.io` |
 | `AGORA_STUDIO_API_BASE` | No | Console projects API origin; defaults to `https://api.agora.io` |
 | `AGORA_STUDIO_DEBUG` | No | Enables additional console API request logging |
 | `SESSION_JWT_SECRET` | SSO only | Signs the local session cookie; minimum 32 characters |
@@ -213,14 +213,12 @@ Production defaults to SSO. `AUTH_MODE=bypass` is ignored in production unless
 
 ## SDK version
 
-The demo pins commit `64b54ca90fe7` from the Go SDK's `release/v3-platform` branch.
-The Go module path still ends in `/v2`. Its `/v3` package provides the Platform API.
-Use `go mod download` to install the pinned version. To update, select a reviewed
-commit from [SDK PR 144](https://github.com/AgoraIO/agora-agents-go/pull/144)
-and use its commit hash in place of the one below.
+`go.mod` pins a commit of `github.com/AgoraIO/agora-agents-go/v3`. Its
+`platform` package provides the low-level v3 API. Replace the pin with the
+released `v3.0.0` once it is published:
 
 ```bash
-go get github.com/AgoraIO/agora-agents-go/v2@64b54ca90fe7
+go get github.com/AgoraIO/agora-agents-go/v3@v3.0.0
 go mod tidy
 go test ./...
 ```
@@ -231,10 +229,10 @@ in `transport.from`. No RTC channel, RTC token, or App Certificate is needed.
 Each call request gets a fresh idempotency key for SDK retries. If a start
 times out, check session history before placing a new call.
 
-The SDK defaults to the preview origin. For projects on the Platform
-endpoints, set `AGORA_AGENTS_V3_BASE_URL` to `https://agents.api.agora.io` or
-`https://jp.agents.api.agora.io` as assigned to your project. Supply only
-the origin. The SDK adds the path.
+The SDK uses `https://agents.api.agora.io` by default. To use another origin,
+set `AGORA_AGENTS_V3_BASE_URL`. Supply only the origin. The SDK adds the path:
+`/v1/projects/...` on the default host and
+`/conversational-ai/v1/projects/...` on any other.
 
 The agent editor builds cascaded pipelines. The call panel shows post-call
 analysis when supplied by the service. The Platform contract does not
@@ -334,7 +332,7 @@ return JSON `405` responses. They are never handled by the SPA fallback.
 - Preserve upstream status codes and JSON bodies where the server is acting as
   a Studio proxy.
 - Validate outbound call input before loading an agent or creating a call.
-- Keep `agentSessionId` nullable and default missing call status to `STARTING`.
+- Keep `agentSessionId` nullable and default missing call status to `starting`.
 - Register API routes before the SPA fallback. Unknown `/api/*` paths must
   return JSON, not `index.html`.
 - Use bounded `http.Client` timeouts for every external request.

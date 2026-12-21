@@ -45,7 +45,7 @@ ConversationComponent.tsx
                   MESSAGE_ERROR, MESSAGE_SAL_STATUS, AGENT_ERROR
 ```
 
-On v3 sessions RTM is the only data channel (always on, server-selected), so transcripts and agent state arrive over RTM. The v3 preview does not deliver agent metrics or error events; the `AGENT_METRICS` and `MESSAGE_ERROR` listeners stay registered but are not expected to fire.
+On v3 sessions RTM is the only data channel (always on, server-selected), so transcripts and agent state arrive over RTM. v3 sessions do not deliver agent metrics or error events; the `AGENT_METRICS` and `MESSAGE_ERROR` listeners stay registered but are not expected to fire.
 
 ## Why `getConfig` and `startAgent` Run in Parallel
 

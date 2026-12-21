@@ -49,7 +49,7 @@ This repo is a base recipe for a Go-backed Agora Conversational AI quickstart. I
 This base recipe provides a copyable split-process starter with:
 
 - Go Gin token generation and managed agent lifecycle.
-- Next.js browser UI with RTC audio, RTM events, transcript, metrics, and connection status (agent metrics are not delivered on v3 preview sessions).
+- Next.js browser UI with RTC audio, RTM events, transcript, metrics, and connection status (agent metrics are not delivered on v3 sessions).
 - Rewrite-only `/api/*` browser facade that hides backend placement.
 - Managed default STT, LLM, and TTS provider configuration.
 - Contract and local smoke verification that do not require live Agora calls.

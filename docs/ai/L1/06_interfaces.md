@@ -71,7 +71,7 @@ agent := agentkit.NewAgent(
     WithStt(vendors.NewDeepgramSTT(...)).
     WithTts(vendors.NewMiniMaxTTS(...))
 
-// v3 Platform API, unsaved config; US-only preview (option.AreaUS).
+// v3 Platform API, unsaved config.
 session := agent.CreateSession(agentkit.CreateSessionOptions{
     Channel:       channelName,
     AgentUID:      strconv.Itoa(agentUID),
@@ -87,7 +87,7 @@ agentID, err := session.Start(ctx) // session ID, returned as agent_id
 
 ## RTM Event Shapes (Client-Side)
 
-`AgoraVoiceAI` emits the same toolkit events as the Next.js quickstart. RTM is the only data channel on v3 sessions (always on, server-selected); transcripts and agent state arrive over it. The v3 preview does not deliver agent metrics or error events, so `AGENT_METRICS` and `MESSAGE_ERROR` are not expected on this branch even though the client still listens for them:
+`AgoraVoiceAI` emits the same toolkit events as the Next.js quickstart. RTM is the only data channel on v3 sessions (always on, server-selected); transcripts and agent state arrive over it. v3 sessions do not deliver agent metrics or error events, so `AGENT_METRICS` and `MESSAGE_ERROR` are not expected even though the client still listens for them:
 
 - `TRANSCRIPT_UPDATED` — `{ uid, text, status, timestamp }[]`
 - `AGENT_STATE_CHANGED` — `AgentState`

@@ -31,7 +31,7 @@ Mark `AGORA_APP_CERTIFICATE` as secret in whichever deploy host runs the Go serv
 
 - The client listens for `token-privilege-will-expire` on the RTC engine.
 - It calls `getConfig()` twice (RTC UID + stored UID) and renews each client.
-- If renewal fails, the failure surfaces through RTC disconnect events. (`MESSAGE_ERROR` is not delivered on v3 preview sessions.)
+- If renewal fails, the failure surfaces through RTC disconnect events. (`MESSAGE_ERROR` is not delivered on v3 sessions.)
 
 ## CORS
 

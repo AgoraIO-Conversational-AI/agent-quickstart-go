@@ -74,19 +74,21 @@ The repo's git history is short and entirely human-authored. Keep it that way â€
 
 ## Server-Side Agent Flags
 
-Agent settings belong in `server/agent.go`; the browser only consumes the resulting events and should not invent server-side agent parameters. On v3 sessions there are no RTM, data-channel, metrics, or error-message switches: the API rejects them, and RTM is always the data channel (server-selected). Agent metrics and error events are not delivered in this preview.
+Agent settings belong in `server/agent.go`; the browser only consumes the resulting events and should not invent server-side agent parameters. On v3 sessions there are no RTM, data-channel, metrics, or error-message switches: the API rejects them, and RTM is always the data channel (server-selected). Agent metrics and error events are not delivered on v3 sessions.
 
-## v3 Preview Session Limits
+## v3 Session Notes
 
-- The session API preview is US-only; the client is built with `option.AreaUS`.
+- The region is optional and defaults to global (`https://agents.api.agora.io`). `AGORA_AGENTS_V3_BASE_URL` overrides the origin.
+- A session status can be `starting`, `running` or `stopping`. Compare statuses without regard to case.
+- Use the model name `speech-2.6-turbo`, and keep `TopP` at 0.9: the API rejects 0.95.
 - `CreateSession` rejects `ExpiresIn`; use `MaxDuration`.
 - `session.Start` returns a session ID (returned as `agent_id`); stop falls back to `client.Sessions.Stop`, which treats 404 and 409 `TaskNotRunning` / `TaskConflict` as already stopped.
-- Interrupt, speak, and think are not available on Platform sessions.
-- `server/go.mod` pins the v3 preview by pseudo-version (`v2.21.1-0.20261218045941-64b54ca90fe7`), because the Go preview is not tagged. `go get -u` would move it to the stable v2 line, which has no v3 sessions.
+- The SDK also supports `Speak`, `Inject` and `Interrupt` on a running session; this quickstart does not use them.
+- `server/go.mod` pins the SDK by commit (`v3.0.0-20261221160849-681d6c17437c`). Replace it with `v3.0.0` once it is published.
 
 ## Toolkit 2.10.0 Migration
 
-Pass `rtmEngine` directly to `AgoraVoiceAI.init`; the nested `rtmConfig` is no longer supported. UIKit 1.1.0 declares an optional Toolkit ^1.2.0 peer, while this workspace resolves Toolkit 2.10.0. Validate transcript, agent state, and teardown in a real call before shipping (metrics are not delivered on v3 preview sessions).
+Pass `rtmEngine` directly to `AgoraVoiceAI.init`; the nested `rtmConfig` is no longer supported. UIKit 1.1.0 declares an optional Toolkit ^1.2.0 peer, while this workspace resolves Toolkit 2.10.0. Validate transcript, agent state, and teardown in a real call before shipping (metrics are not delivered on v3 sessions).
 
 ## Related Deep Dives
 

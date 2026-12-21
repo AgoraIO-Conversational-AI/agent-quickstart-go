@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -20,6 +21,9 @@ import (
 
 // v3HTTPClient lets tests stub the SDK transport; nil uses the SDK default.
 var v3HTTPClient core.HTTPClient
+
+// e164Pattern checks a test call destination. Only campaign contacts may be SIP usernames.
+var e164Pattern = regexp.MustCompile(`^\+[1-9][0-9]{1,14}$`)
 
 // routeError is a local response with a fixed status (validation, 404, 405).
 type routeError struct {
@@ -403,7 +407,7 @@ func callHandler(settings Settings) gin.HandlerFunc {
 			return
 		}
 		to, agentID, numberID := strings.TrimSpace(input.To), strings.TrimSpace(input.AgentID), strings.TrimSpace(input.PhoneNumberID)
-		if !strings.HasPrefix(to, "+") || agentID == "" || numberID == "" {
+		if !e164Pattern.MatchString(to) || agentID == "" || numberID == "" {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Expected an E.164 to number, a v3 agentId, and a registered phoneNumberId."})
 			return
 		}

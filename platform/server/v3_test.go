@@ -226,3 +226,29 @@ func TestV3AgentPatchAcceptsEditorUpdates(t *testing.T) {
 		t.Fatalf("unexpected agent requests %#v", *requests)
 	}
 }
+
+func TestV3CampaignAcceptsNumberListAndSIPUsernames(t *testing.T) {
+	router, requests := stubV3(t, func(*http.Request) (int, http.Header, string) {
+		return 201, nil, `{"campaign_id":"c1","name":"Follow-up","status":"scheduled"}`
+	})
+	campaign := `{"name":"Follow-up","agent_id":"a1","transport":{"type":"telephony","from":["n1"]},"contacts":[{"phone":"+12025550123"},{"phone":"front-desk"}],"schedule":{"mode":"immediate"}}`
+	if response := serve(router, http.MethodPost, "/api/v3/campaigns", campaign); response.Code != http.StatusOK {
+		t.Fatalf("campaign create: %d %s", response.Code, response.Body.String())
+	}
+	if sent := (*requests)[0].Body; !strings.Contains(sent, `"from":["n1"]`) || !strings.Contains(sent, `"phone":"front-desk"`) {
+		t.Fatalf("unexpected campaign body %s", sent)
+	}
+}
+
+func TestCallRequiresE164Destination(t *testing.T) {
+	router, requests := stubV3(t, func(*http.Request) (int, http.Header, string) { return 201, nil, `{}` })
+	for _, to := range []string{"15555550123", "+05555550123", "+1555555012345678", "front-desk"} {
+		response := serve(router, http.MethodPost, "/api/call", `{"to":"`+to+`","agentId":"a1","phoneNumberId":"n1"}`)
+		if response.Code != http.StatusBadRequest {
+			t.Errorf("%s: got %d %s, want 400", to, response.Code, response.Body.String())
+		}
+	}
+	if len(*requests) != 0 {
+		t.Fatalf("invalid destinations reached the upstream API: %#v", *requests)
+	}
+}

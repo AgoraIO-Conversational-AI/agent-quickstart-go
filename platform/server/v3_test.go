@@ -328,3 +328,20 @@ func TestV3SessionActions(t *testing.T) {
 		t.Fatalf("invalid actions reached the upstream API: %#v", *requests)
 	}
 }
+
+func TestV3AgentCreateAcceptsGenericHTTPTTS(t *testing.T) {
+	router, requests := stubV3(t, func(*http.Request) (int, http.Header, string) {
+		return 201, nil, `{"agent_id":"a1","agent_name":"Support","create_ts":1,"update_ts":1}`
+	})
+	agent := `{"agent_name":"Support","pipeline":{"mode":"cascaded","asr":{"vendor":"ares","language":"en-US","credential":{"mode":"managed"}},"llm":{"vendor":"openai","params":{"model":"gpt-4o-mini"},"credential":{"mode":"managed"}},"tts":{"vendor":"generic_http","url":"https://tts.example.com/v1/audio/speech","params":{"model":"tts-1","voice":"alloy"},"credential":{"mode":"byok","fields":{"api_key":"$secrets.providers.tts"}}}}}`
+	response := serve(router, http.MethodPost, "/api/v3/agents", agent)
+	if response.Code != http.StatusOK {
+		t.Fatalf("create: %d %s", response.Code, response.Body.String())
+	}
+	var sent map[string]any
+	_ = json.Unmarshal([]byte((*requests)[0].Body), &sent)
+	tts := jsonObject(jsonObject(sent["pipeline"])["tts"])
+	if tts["url"] != "https://tts.example.com/v1/audio/speech" || jsonObject(tts["params"])["url"] != nil {
+		t.Fatalf("expected the endpoint in the stage url, got %v", tts)
+	}
+}

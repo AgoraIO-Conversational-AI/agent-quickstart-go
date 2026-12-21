@@ -263,6 +263,21 @@ Resources: `agents`, `secrets` (id = set name), `numbers`, `campaigns`
 `channel`, `started_after`, `started_before` for sessions and `status` for
 campaigns.
 
+### Agent editor
+
+- Updating an agent sends only the settings you changed. Settings the editor
+  does not show, such as tools, MCP servers and turn detection, stay as they
+  are. Choosing Agora managed for a provider clears its saved endpoint.
+- Your own key is sent as a secret reference under the name that provider uses,
+  for example `key` for Microsoft or `api_subscription_key` for Sarvam TTS.
+- **Generic HTTP** TTS connects any OpenAI-compatible speech service. It needs
+  an `http://` or `https://` endpoint and your own key. Everything else is
+  optional. The endpoint is stored in `pipeline.tts.url`, not in `params`.
+- Campaign recipients can be E.164 numbers or SIP usernames of up to 30
+  characters. Test calls need an E.164 number.
+- Creating a secret set or a campaign sends an `Idempotency-Key` header, so a
+  request that is sent twice creates one resource.
+
 ### Outbound test call
 
 1. The browser posts `to` (E.164), `agentId`, and `phoneNumberId` (v3 number
@@ -364,6 +379,7 @@ go test ./...
 go vet ./...
 cd client
 pnpm typecheck
+pnpm test    # needs Bun
 pnpm build
 ```
 

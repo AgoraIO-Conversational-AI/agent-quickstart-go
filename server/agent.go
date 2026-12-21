@@ -27,6 +27,19 @@ Agora is a real-time communications company. The product you represent is the Ag
 If you do not know a specific fact about Agora, say so plainly and suggest checking docs.agora.io. Keep most replies to one or two sentences unless the user explicitly asks for more detail.
 `
 	defaultGreeting = "Hi there! I'm Ada, your virtual assistant from Agora. How can I help?"
+
+	// Limits of the v3 API for RTC sessions.
+	maxChannelBytes = 64
+	maxRTCUID       = 2147483647
+)
+
+// Messages for values over the limits. main.go returns them with status 400.
+const (
+	errChannelTooLong     = "channel must be at most 64 bytes"
+	errUIDTooLarge        = "uid must be at most 2147483647"
+	errChannelNameTooLong = "channel_name must be at most 64 bytes"
+	errAgentUIDTooLarge   = "agent_uid must be at most 2147483647"
+	errUserUIDTooLarge    = "user_uid must be at most 2147483647"
 )
 
 type agentService struct {
@@ -122,6 +135,9 @@ func newAgentService() (*agentService, error) {
 }
 
 func (s *agentService) generateConfig(channel string, uid int) (*configData, error) {
+	if uid > maxRTCUID {
+		return nil, errors.New(errUIDTooLarge)
+	}
 	userUID := uid
 	if userUID <= 0 {
 		userUID = randomInt(1000, 9999999)
@@ -130,6 +146,9 @@ func (s *agentService) generateConfig(channel string, uid int) (*configData, err
 	channelName := strings.TrimSpace(channel)
 	if channelName == "" {
 		channelName = generateChannelName()
+	}
+	if len(channelName) > maxChannelBytes {
+		return nil, errors.New(errChannelTooLong)
 	}
 
 	agentUID := randomInt(10000000, 99999999)
@@ -216,6 +235,15 @@ func (s *agentService) start(channelName string, agentUID, userUID int) (*startA
 	}
 	if userUID <= 0 {
 		return nil, errors.New("user_uid is required and cannot be empty")
+	}
+	if len(channelName) > maxChannelBytes {
+		return nil, errors.New(errChannelNameTooLong)
+	}
+	if agentUID > maxRTCUID {
+		return nil, errors.New(errAgentUIDTooLarge)
+	}
+	if userUID > maxRTCUID {
+		return nil, errors.New(errUserUIDTooLarge)
 	}
 
 	idleTimeout := 30

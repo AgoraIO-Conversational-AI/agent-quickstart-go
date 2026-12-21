@@ -18,6 +18,8 @@ All routes go through `cors.New(...)` with `AllowAllOrigins: true` and methods `
 
 Error responses use `{ "detail": "..." }`, not the success envelope.
 
+The v3 API limits channel names to 64 bytes and integer UIDs to `2147483647`. `/get_config` and `/startAgent` return `400` for anything larger.
+
 ## Next.js Rewrites
 
 `client/next.config.ts` registers these only when `AGENT_BACKEND_URL` is set:

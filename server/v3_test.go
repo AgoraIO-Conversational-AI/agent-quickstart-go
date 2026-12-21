@@ -226,6 +226,53 @@ func TestDefaultHostIsProduction(t *testing.T) {
 	}
 }
 
+// Values over the channel and UID limits get a 400 before any request to the API.
+func TestStartRejectsValuesOverRTCLimits(t *testing.T) {
+	var calls int
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer stub.Close()
+	t.Setenv("AGORA_AGENTS_V3_BASE_URL", stub.URL)
+	t.Setenv("AGORA_APP_ID", "0123456789abcdef0123456789abcdef")
+	t.Setenv("AGORA_APP_CERTIFICATE", "fedcba9876543210fedcba9876543210")
+	service, err := newAgentService()
+	if err != nil {
+		t.Fatalf("newAgentService returned error: %v", err)
+	}
+	router := newRouter(service)
+	cases := []struct{ body, detail string }{
+		{`{"channelName":"` + strings.Repeat("c", 65) + `","rtcUid":1,"userUid":2}`, errChannelNameTooLong},
+		{`{"channelName":"room","rtcUid":2147483648,"userUid":2}`, errAgentUIDTooLarge},
+		{`{"channelName":"room","rtcUid":1,"userUid":2147483648}`, errUserUIDTooLarge},
+	}
+	for _, tc := range cases {
+		request := httptest.NewRequest(http.MethodPost, "/startAgent", strings.NewReader(tc.body))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		var payload map[string]any
+		_ = json.Unmarshal(response.Body.Bytes(), &payload)
+		if response.Code != http.StatusBadRequest || payload["detail"] != tc.detail {
+			t.Errorf("%s: got %d %s, want 400 %q", tc.body, response.Code, response.Body.String(), tc.detail)
+		}
+	}
+	for _, query := range []string{"?channel=" + strings.Repeat("c", 65), "?uid=2147483648"} {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/get_config"+query, nil))
+		if response.Code != http.StatusBadRequest {
+			t.Errorf("get_config%s: got %d %s, want 400", query, response.Code, response.Body.String())
+		}
+	}
+	if _, err := service.generateConfig(strings.Repeat("c", 64), 2147483647); err != nil {
+		t.Fatalf("expected values at the limits to be accepted: %v", err)
+	}
+	if calls != 0 {
+		t.Fatalf("values over the limits reached the API %d times", calls)
+	}
+}
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

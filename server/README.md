@@ -1,8 +1,8 @@
 # Agora Agent Service
 
-Gin-based Agora Conversational AI backend using the official Go SDK: `github.com/AgoraIO/agora-agents-go/v2`.
+Gin-based Agora Conversational AI backend using the official Go SDK: `github.com/AgoraIO/agora-agents-go/v3`.
 
-> **v3 preview SDK.** `go.mod` pins the v3 preview by pseudo-version (`v2.21.1-0.20261218045941-64b54ca90fe7`), because the Go preview is not tagged. Agents start through the v3 session API preview, which is US-only (`option.AreaUS`).
+> **SDK 3.0.0.** `go.mod` pins the SDK by commit. Replace the pin with the released `v3.0.0` once it is published. The region is optional and defaults to global.
 
 ## Quick Start
 
@@ -103,9 +103,11 @@ agora quickstart env write .
 
 `/get_config` returns a one-hour combined RTC + RTM token minted with `agentkit.GenerateClientToken`. It carries no ConvoAI service, so it cannot call the Conversational AI REST API; ConvoAI-service tokens stay server-side.
 
-`/startAgent` starts an ephemeral v3 session (`agent.CreateSession`: unsaved config, `IdleTimeout` 30 s, `MaxDuration` 3600 s, `AudioScenario` `"chorus"`) and returns the session ID as `agent_id`. `/stopAgent` stops the in-memory session, or falls back to `client.Sessions.Stop`; 404 and 409 `TaskNotRunning` / `TaskConflict` count as already stopped. RTM is the only data channel on v3 sessions; agent metrics and error events are not delivered in this preview, and interrupt / speak / think are not available on Platform sessions.
+The v3 API limits channel names to 64 bytes and integer UIDs to `2147483647`. `/get_config` and `/startAgent` return `400` for anything larger.
 
-The backend uses the same managed provider chain as the web deployment path: Deepgram `nova-3`, OpenAI `gpt-4o-mini`, and MiniMax `speech_2_6_turbo`.
+`/startAgent` starts an ephemeral v3 session (`agent.CreateSession`: unsaved config, `IdleTimeout` 30 s, `MaxDuration` 3600 s, `AudioScenario` `"chorus"`) and returns the session ID as `agent_id`. `/stopAgent` stops the in-memory session, or falls back to `client.Sessions.Stop`; 404 and 409 `TaskNotRunning` / `TaskConflict` count as already stopped. RTM is the only data channel on v3 sessions; agent metrics and error events are not delivered.
+
+The backend uses the same managed provider chain as the web deployment path: Deepgram `nova-3`, OpenAI `gpt-4o-mini`, and MiniMax `speech-2.6-turbo`.
 
 Manual checks:
 

@@ -34,14 +34,14 @@ agent := agentkit.NewAgent(
         MaxHistory:     intPtr(50),
         MaxTokens:      intPtr(1024),
         Temperature:    float64Ptr(0.7),
-        TopP:           float64Ptr(0.95),
+        TopP:           float64Ptr(0.9),
     })).
     WithStt(vendors.NewDeepgramSTT(vendors.DeepgramSTTOptions{
         Model:    "nova-3",
         Language: "en",
     })).
     WithTts(vendors.NewMiniMaxTTS(vendors.MiniMaxTTSOptions{
-        Model:   "speech_2_6_turbo",
+        Model:   "speech-2.6-turbo",
         VoiceID: "English_captivating_female1",
     }))
 ```
@@ -50,7 +50,7 @@ The exact field names match `agora-agents-go`. If you bump the SDK, re-check fie
 
 ## Session Options
 
-`agent.CreateSession` starts the configuration once through the v3 Platform session API without saving it. The preview session API is US-only, so the client is built with `option.AreaUS`. `session.Start(ctx)` is called separately and returns the **session ID**, which the backend still returns as `agent_id`.
+`agent.CreateSession` starts the configuration once through the v3 Platform session API without saving it. The region is optional and defaults to global. `session.Start(ctx)` is called separately and returns the **session ID**, which the backend still returns as `agent_id`.
 
 ```go
 session := agent.CreateSession(agentkit.CreateSessionOptions{
@@ -97,13 +97,13 @@ Edit the `TurnDetectionConfig` passed to `agentkit.WithTurnDetectionConfig`. The
 
 ### Swap STT / LLM / TTS
 
-Replace the corresponding `vendors.New*` constructor. The SDK exposes alternatives — check `github.com/AgoraIO/agora-agents-go/v2/agentkit/vendors`. For a BYOK provider, pass `APIKey: os.Getenv("PROVIDER_API_KEY")` to the constructor and document the env var in `server/.env.example`.
+Replace the corresponding `vendors.New*` constructor. The SDK exposes alternatives — check `github.com/AgoraIO/agora-agents-go/v3/agentkit/vendors`. For a BYOK provider, pass `APIKey: os.Getenv("PROVIDER_API_KEY")` to the constructor and document the env var in `server/.env.example`.
 
 ### Session-Level Tuning
 
 - Lower `IdleTimeout` (e.g. 15) for short demos. It is a pointer field (`&idleTimeout`).
 - Lower `MaxDuration` to cap demo sessions more tightly.
-- There is no data-channel choice on v3 sessions: RTM is the only data channel and is always on. Agent metrics and error events are not delivered in this preview.
+- There is no data-channel choice on v3 sessions: RTM is the only data channel and is always on. Agent metrics and error events are not delivered on v3 sessions.
 
 ## Response Contract
 
@@ -123,7 +123,7 @@ Replace the corresponding `vendors.New*` constructor. The SDK exposes alternativ
 
 The client stores `agent_id` in `agoraData` and later passes it to `/api/stopAgent`.
 
-Stop is best-effort from the browser perspective: `LandingPage` catches and logs stop failures. On the server, `agentService.stop` tries `session.Stop(ctx)` on the in-memory session first (mutex-protected), then falls back to `v3SessionStopper`, which calls `client.Sessions.Stop(ctx, sessionID)`, and returns any fallback error. `sessionAlreadyStopped` treats 404 and 409 `TaskNotRunning` / `TaskConflict` as already stopped, so repeated stops succeed. Interrupt, speak, and think are not available on Platform sessions.
+If a stop fails, `LandingPage` still ends the call locally, and shows the error on the start screen. On the server, `agentService.stop` tries `session.Stop(ctx)` on the in-memory session first (mutex-protected), then falls back to `v3SessionStopper`, which calls `client.Sessions.Stop(ctx, sessionID)`, logs the first error and returns any fallback error. `sessionAlreadyStopped` treats 404 and 409 `TaskNotRunning` / `TaskConflict` as already stopped, so repeated stops succeed. The SDK also supports `Speak`, `Inject` and `Interrupt` on a running session.
 
 ## Verification
 
@@ -148,7 +148,7 @@ After editing `agent.go`, run `make fmt && make verify-backend`.
 | `500 Service not properly configured`                | Missing `AGORA_APP_ID` / `AGORA_APP_CERTIFICATE` in `server/.env`.       |
 | Agent joins but never speaks                         | TTS vendor key missing or wrong `VoiceID`.                              |
 | Agent state stuck in `IDLE`                          | RTM subscribed before login, or the client is not logged in to RTM.     |
-| Metrics or error events missing                      | Expected: v3 preview sessions do not deliver agent metrics or error events. |
+| Metrics or error events missing                      | Expected: v3 sessions do not deliver agent metrics or error events. |
 | `start agent` fails with a 4xx naming RTM / data channel / metrics | A v2-era switch was re-added; v3 rejects it. Remove it.     |
 | Build fails: `unknown field`                         | SDK version mismatch; run `go mod tidy` and check `server/go.mod`.      |
 

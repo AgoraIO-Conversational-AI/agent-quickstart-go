@@ -75,7 +75,7 @@ server/                   # Go (Gin) backend
 | `client/next.config.ts`                             | Rewrites `/api/*` to `${AGENT_BACKEND_URL}/...` when env is set.         |
 | `client/src/services/api.ts`                        | Browser API client: `getConfig`, `startAgent`, `stopAgent`.              |
 | `client/src/components/LandingPage.tsx`             | Session bootstrap, RTM login, renewal handler, provider wiring.          |
-| `client/src/components/ConversationComponent.tsx`   | RTC join, `AgoraVoiceAI` init, transcript/state/metrics, mic UI (metrics not delivered on v3 preview sessions). |
+| `client/src/components/ConversationComponent.tsx`   | RTC join, `AgoraVoiceAI` init, transcript/state/metrics, mic UI (metrics not delivered on v3 sessions). |
 | `client/src/lib/conversation.ts`                    | `normalizeTranscript` (uid `"0"` remap), visualizer state mapping.       |
 | `client/scripts/verify-api-contracts.ts`            | Asserts no `app/api` route handlers + browser-side fetch shapes.         |
 | `client/scripts/verify-local-proxy.ts`              | Smoke test: fake server + Next rewrites round-trip.                      |

@@ -5,8 +5,8 @@ Run the commands below from `platform/`. For the browser voice agent, see the [R
 A standalone web application for managing Agora Conversational AI v3
 resources and testing outbound voice agents.
 
-> **v3 preview.** The backend uses the low-level `v3` package of the
-> Agora Agents Go SDK (`github.com/AgoraIO/agora-agents-go/v2/v3`).
+The backend uses the low-level `platform` package of the Agora Agents Go SDK
+3.0.0 (`github.com/AgoraIO/agora-agents-go/v3/platform`).
 
 The frontend is React 19 with Vite, TypeScript, Tailwind CSS, and
 TanStack Router. The backend is Go 1.21+ with Gin. The two run as separate
@@ -163,7 +163,7 @@ launcher and direct-server overrides.
 | `AGORA_APP_ID` | Yes | Initial/fallback Agora project before a server-signed project selection is stored |
 | `AGORA_CUSTOMER_ID` | Yes | Server-side Basic authentication username (v3 API and console API) |
 | `AGORA_CUSTOMER_SECRET` | Yes | Server-side Basic authentication password (v3 API and console API) |
-| `AGORA_AGENTS_V3_BASE_URL` | No | v3 API origin, read by the SDK; defaults to `https://preview.ai.agora.io` |
+| `AGORA_AGENTS_V3_BASE_URL` | No | v3 API origin, read by the SDK; defaults to `https://agents.api.agora.io` |
 | `AGORA_STUDIO_API_BASE` | No | Console projects API origin; defaults to `https://api.agora.io` |
 | `AGORA_STUDIO_DEBUG` | No | Enables additional console API request logging |
 | `SESSION_JWT_SECRET` | SSO only | Signs the local session cookie; minimum 32 characters |
@@ -213,14 +213,12 @@ Production defaults to SSO. `AUTH_MODE=bypass` is ignored in production unless
 
 ## SDK version
 
-The demo pins commit `64b54ca90fe7` from the Go SDK's `release/v3-platform` branch.
-The Go module path still ends in `/v2`. Its `/v3` package provides the Platform API.
-Use `go mod download` to install the pinned version. To update, select a reviewed
-commit from [SDK PR 144](https://github.com/AgoraIO/agora-agents-go/pull/144)
-and use its commit hash in place of the one below.
+`go.mod` pins a commit of `github.com/AgoraIO/agora-agents-go/v3`. Its
+`platform` package provides the low-level v3 API. Replace the pin with the
+released `v3.0.0` once it is published:
 
 ```bash
-go get github.com/AgoraIO/agora-agents-go/v2@64b54ca90fe7
+go get github.com/AgoraIO/agora-agents-go/v3@v3.0.0
 go mod tidy
 go test ./...
 ```
@@ -231,10 +229,10 @@ in `transport.from`. No RTC channel, RTC token, or App Certificate is needed.
 Each call request gets a fresh idempotency key for SDK retries. If a start
 times out, check session history before placing a new call.
 
-The SDK defaults to the preview origin. For projects on the Platform
-endpoints, set `AGORA_AGENTS_V3_BASE_URL` to `https://agents.api.agora.io` or
-`https://jp.agents.api.agora.io` as assigned to your project. Supply only
-the origin. The SDK adds the path.
+The SDK uses `https://agents.api.agora.io` by default. To use another origin,
+set `AGORA_AGENTS_V3_BASE_URL`. Supply only the origin. The SDK adds the path:
+`/v1/projects/...` on the default host and
+`/conversational-ai/v1/projects/...` on any other.
 
 The agent editor builds cascaded pipelines. The call panel shows post-call
 analysis when supplied by the service. The Platform contract does not
@@ -261,9 +259,45 @@ guarantee an `analysis` field for variables marked `extract: true`.
 
 Resources: `agents`, `secrets` (id = set name), `numbers`, `campaigns`
 (actions `pause`, `resume`, `cancel`), and `sessions` (read-only plus
-`stop`). List queries pass through `limit`, `cursor`, `order`, plus `status`,
+`stop`, `speak`, `interrupt`, and `inject`). List queries pass through `limit`, `cursor`, `order`, plus `status`,
 `channel`, `started_after`, `started_before` for sessions and `status` for
 campaigns.
+
+### Agent editor
+
+- Updating an agent sends only the settings you changed. Settings the editor
+  does not show, such as tools, MCP servers and turn detection, stay as they
+  are. Choosing Agora managed for a provider clears its saved endpoint.
+- An agent with a realtime (speech-to-speech) pipeline stays realtime when you
+  change its name or prompt. Changing its ASR, LLM or TTS settings switches it
+  to a cascaded pipeline.
+- Your own key is sent as a secret reference under the name that provider uses,
+  for example `key` for Microsoft or `api_subscription_key` for Sarvam TTS.
+- **Generic HTTP** TTS connects any OpenAI-compatible speech service. It needs
+  an `https://` endpoint and your own key. Everything else is optional, and the
+  sample rate defaults to 24000. The endpoint is stored in `pipeline.tts.url`, not in `params`.
+- **Agora managed** credentials are offered only where Agora provides them: ARES
+  and Deepgram ASR, OpenAI LLM, and Cartesia, Fish Audio, MiniMax and OpenAI
+  `tts-1` TTS. Other providers need your own key, stored as a secret.
+- **Amazon Transcribe and Amazon Polly** need two secrets, the access key ID and
+  the secret access key, plus an AWS region.
+- **Microsoft** ASR and TTS need your Azure region. **MiniMax** needs your group
+  ID when you use your own key.
+- The SDKs save the LLM model as `pipeline.llm.model`, and this editor saves it in
+  `pipeline.llm.params.model`. The editor reads both and changes the one the agent
+  already uses.
+- **Changing to a provider with your own key** can take two updates: the agent
+  moves to an Agora managed provider for a moment, then to the one you chose. If
+  the second update fails, the form tells you so that you can fix it and save
+  again.
+- Copying a realtime agent makes a cascaded agent with default settings, because
+  its provider key cannot be read back. The form warns you about this.
+- **ARES** speech recognition accepts up to 128 optional keywords, sent in
+  `pipeline.asr.params.keywords`. ARES always stays Agora managed.
+- Campaign recipients can be E.164 numbers or SIP usernames of up to 30
+  characters. Test calls need an E.164 number.
+- Creating a secret set or a campaign sends an `Idempotency-Key` header, so a
+  request that is sent twice creates one resource.
 
 ### Outbound test call
 
@@ -272,8 +306,19 @@ campaigns.
 2. The server starts a v3 session from the saved agent with telephony
    transport (`from` = number ID, `to`), a 120 s idle timeout, and a 300 s
    maximum duration.
-3. The response is `{ok, agentSessionId, status}`; the browser polls
+3. The agent hangs up by itself when the caller says goodbye. The **Hang up when
+   the caller says goodbye** checkbox, on by default, sets
+   `transport.call_policy.end_call.on_user_request`. Campaigns have the same
+   checkbox and setting. It applies to phone calls only.
+4. The response is `{ok, agentSessionId, status}`; the browser polls
    `/api/v3/sessions/{agentSessionId}`.
+
+The call panel can also steer a running session. **Speak** makes the agent say
+a line of up to 512 UTF-8 bytes once it has finished talking, and works with
+cascaded agents only. **Interrupt** stops the current reply without ending the
+session. **End session** stops the session. The `inject` route sends one user
+message to the agent. It has no button in the UI. `interrupt` takes no body,
+and the bodies of `speak` and `inject` are checked before Agora is called.
 
 ## Server routes
 
@@ -288,6 +333,7 @@ campaigns.
 | `GET`, `POST`, `PATCH`, `DELETE` | `/api/v3/{resource}[/{id}]` | Authenticated v3 resource operations through the SDK |
 | `POST` | `/api/v3/campaigns/{id}/{pause\|resume\|cancel}` | Campaign actions |
 | `POST` | `/api/v3/sessions/{id}/stop` | Stop a session |
+| `POST` | `/api/v3/sessions/{id}/{speak\|interrupt\|inject}` | Speak a line, stop the current reply, or send a user message |
 | `POST` | `/api/call` | Place a one-off outbound test call (v3 session) |
 
 The browser calls the local `/api/v3/sessions/{id}/stop` route. The SDK sends a bodyless `POST /sessions/{agent_session_id}:stop` to Agora. Use the runtime session ID. A `stopping` result is pending, so retrieve the session to confirm completion.
@@ -334,7 +380,7 @@ return JSON `405` responses. They are never handled by the SPA fallback.
 - Preserve upstream status codes and JSON bodies where the server is acting as
   a Studio proxy.
 - Validate outbound call input before loading an agent or creating a call.
-- Keep `agentSessionId` nullable and default missing call status to `STARTING`.
+- Keep `agentSessionId` nullable and default missing call status to `starting`.
 - Register API routes before the SPA fallback. Unknown `/api/*` paths must
   return JSON, not `index.html`.
 - Use bounded `http.Client` timeouts for every external request.
@@ -358,6 +404,7 @@ go test ./...
 go vet ./...
 cd client
 pnpm typecheck
+pnpm test    # needs Bun
 pnpm build
 ```
 

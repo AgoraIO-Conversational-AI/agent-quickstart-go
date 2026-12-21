@@ -48,10 +48,17 @@ func stubV3(t *testing.T, handler func(r *http.Request) (int, http.Header, strin
 }
 
 func serve(router *gin.Engine, method, path, body string) *httptest.ResponseRecorder {
+	return serveWithKey(router, method, path, body, "")
+}
+
+func serveWithKey(router *gin.Engine, method, path, body, idempotencyKey string) *httptest.ResponseRecorder {
 	response := httptest.NewRecorder()
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
 	if body != "" {
 		request.Header.Set("Content-Type", "application/json")
+	}
+	if idempotencyKey != "" {
+		request.Header.Set("Idempotency-Key", idempotencyKey)
 	}
 	router.ServeHTTP(response, request)
 	return response
@@ -136,8 +143,15 @@ func TestCallValidationAndSessionStart(t *testing.T) {
 	var sent map[string]any
 	_ = json.Unmarshal([]byte((*requests)[0].Body), &sent)
 	transport := jsonObject(sent["transport"])
-	if len(transport) != 3 || sent["agent_id"] != "a1" || transport["type"] != "telephony" || transport["from"] != "n1" || transport["to"] != "+12025550123" {
+	if len(transport) != 4 || sent["agent_id"] != "a1" || transport["type"] != "telephony" || transport["from"] != "n1" || transport["to"] != "+12025550123" {
 		t.Fatalf("unexpected session start body: %s", (*requests)[0].Body)
+	}
+	if hangUp := jsonObject(jsonObject(transport["call_policy"])["end_call"])["on_user_request"]; hangUp != true {
+		t.Fatalf("the agent should hang up on goodbye by default: %s", (*requests)[0].Body)
+	}
+	serve(router, http.MethodPost, "/api/call", `{"to":"+12025550123","agentId":"a1","phoneNumberId":"n1","hangUpOnGoodbye":false}`)
+	if len(*requests) != 2 || strings.Contains((*requests)[1].Body, `"on_user_request":true`) {
+		t.Fatalf("hangUpOnGoodbye=false was ignored: %#v", *requests)
 	}
 }
 
@@ -198,16 +212,162 @@ func TestV3ContractViolationIsBadGateway(t *testing.T) {
 	}
 }
 
-func TestV3RetrieveSessionOnRegionalOrigin(t *testing.T) {
+func TestV3RetrieveSessionOnProductionOrigin(t *testing.T) {
 	router, _ := stubV3(t, func(r *http.Request) (int, http.Header, string) {
-		if r.Method != "GET" || r.URL.Host != "jp.agents.api.agora.io" || r.URL.Path != "/v1/projects/app/sessions/s1" {
+		if r.Method != "GET" || r.URL.Host != "agents.api.agora.io" || r.URL.Path != "/v1/projects/app/sessions/s1" {
 			t.Fatalf("unexpected session request %s %s", r.Method, r.URL)
 		}
-		return 200, nil, `{"agent_session_id":"s1","status":"stopped","start_ts":1,"stop_ts":2}`
+		return 200, nil, `{"agent_session_id":"s1","status":"STOPPED","start_ts":1,"stop_ts":2}`
 	})
-	t.Setenv("AGORA_AGENTS_V3_BASE_URL", "https://jp.agents.api.agora.io")
+	t.Setenv("AGORA_AGENTS_V3_BASE_URL", "") // blank means the SDK default
 	response := serve(router, http.MethodGet, "/api/v3/sessions/s1", "")
-	if response.Code != 200 || !strings.Contains(response.Body.String(), `"status":"STOPPED"`) {
+	if response.Code != 200 || !strings.Contains(response.Body.String(), `"status":"stopped"`) {
 		t.Fatalf("unexpected session detail %d %s", response.Code, response.Body.String())
+	}
+}
+
+// Partial stages and nulls sent by the agent editor pass SDK validation unchanged.
+func TestV3AgentPatchAcceptsEditorUpdates(t *testing.T) {
+	router, requests := stubV3(t, func(*http.Request) (int, http.Header, string) {
+		return 200, http.Header{"Etag": []string{`"v1"`}}, `{"agent_id":"a1","agent_name":"Support","create_ts":1,"update_ts":1}`
+	})
+	patch := `{"pipeline":{"asr":{"credential":{"fields":{"key":"$secrets.providers.azure"},"mode":"byok"},"params":{"keywords":null,"language":"en-US"},"vendor":"microsoft"},"llm":{"params":{"model":"gpt-4.1"}},"tts":{"credential":{"mode":"managed"},"params":{"url":null},"url":null}},"variables":{"outcome":{"extract":false,"options":null}}}`
+	response := serve(router, http.MethodPatch, "/api/v3/agents/a1", patch)
+	if response.Code != http.StatusOK {
+		t.Fatalf("patch: %d %s", response.Code, response.Body.String())
+	}
+	if len(*requests) != 2 || strings.TrimSpace((*requests)[1].Body) != patch {
+		t.Fatalf("unexpected agent requests %#v", *requests)
+	}
+}
+
+func TestV3CampaignAcceptsNumberListAndSIPUsernames(t *testing.T) {
+	router, requests := stubV3(t, func(*http.Request) (int, http.Header, string) {
+		return 201, nil, `{"campaign_id":"c1","name":"Follow-up","status":"scheduled"}`
+	})
+	campaign := `{"name":"Follow-up","agent_id":"a1","transport":{"type":"telephony","from":["n1"]},"contacts":[{"phone":"+12025550123"},{"phone":"front-desk"}],"schedule":{"mode":"immediate"}}`
+	if response := serve(router, http.MethodPost, "/api/v3/campaigns", campaign); response.Code != http.StatusCreated {
+		t.Fatalf("campaign create: %d %s", response.Code, response.Body.String())
+	}
+	if sent := (*requests)[0].Body; !strings.Contains(sent, `"from":["n1"]`) || !strings.Contains(sent, `"phone":"front-desk"`) {
+		t.Fatalf("unexpected campaign body %s", sent)
+	}
+}
+
+func TestCallRequiresE164Destination(t *testing.T) {
+	router, requests := stubV3(t, func(*http.Request) (int, http.Header, string) { return 201, nil, `{}` })
+	for _, to := range []string{"15555550123", "+05555550123", "+1555555012345678", "front-desk"} {
+		response := serve(router, http.MethodPost, "/api/call", `{"to":"`+to+`","agentId":"a1","phoneNumberId":"n1"}`)
+		if response.Code != http.StatusBadRequest {
+			t.Errorf("%s: got %d %s, want 400", to, response.Code, response.Body.String())
+		}
+	}
+	if len(*requests) != 0 {
+		t.Fatalf("invalid destinations reached the upstream API: %#v", *requests)
+	}
+}
+
+func TestV3ForwardsOptionalIdempotencyKey(t *testing.T) {
+	var keys []string
+	router, _ := stubV3(t, func(r *http.Request) (int, http.Header, string) {
+		keys = append(keys, r.Header.Get("Idempotency-Key"))
+		if strings.HasSuffix(r.URL.Path, "/secrets") {
+			return 201, nil, `{"name":"providers","keys":[{"key":"k","create_ts":1,"update_ts":1}],"create_ts":1,"update_ts":1}`
+		}
+		return 201, nil, `{"campaign_id":"c1","name":"Follow-up","status":"scheduled"}`
+	})
+	const key = "6f1c1d0e-6c1b-4f53-9a43-5d0f4f0d2b8e"
+	secret := `{"name":"providers","secrets":{"k":"v"}}`
+	campaign := `{"name":"Follow-up","agent_id":"a1","transport":{"type":"telephony","from":["n1"]},"contacts":[{"phone":"+12025550123"}],"schedule":{"mode":"immediate"}}`
+	for _, tc := range []struct{ path, body, key string }{
+		{"/api/v3/secrets", secret, key}, {"/api/v3/secrets", secret, ""}, {"/api/v3/campaigns", campaign, key},
+	} {
+		if response := serveWithKey(router, http.MethodPost, tc.path, tc.body, tc.key); response.Code != http.StatusCreated {
+			t.Fatalf("%s: %d %s", tc.path, response.Code, response.Body.String())
+		}
+	}
+	if len(keys) != 3 || keys[0] != key || keys[1] != "" || keys[2] != key {
+		t.Fatalf("unexpected idempotency keys %q", keys)
+	}
+}
+
+func TestV3SessionActions(t *testing.T) {
+	router, requests := stubV3(t, func(*http.Request) (int, http.Header, string) {
+		return 200, nil, `{"agent_session_id":"s1","channel":"room","start_ts":1}`
+	})
+	cases := []struct{ action, body string }{
+		{"speak", `{"text":"One moment please.","if_busy":"queue"}`},
+		{"inject", `{"messages":[{"role":"user","content":"What's my balance?"}]}`},
+		{"interrupt", ""},
+	}
+	for i, tc := range cases {
+		response := serve(router, http.MethodPost, "/api/v3/sessions/s1/"+tc.action, tc.body)
+		if response.Code != 200 || !strings.Contains(response.Body.String(), `"agent_session_id":"s1"`) {
+			t.Fatalf("%s: %d %s", tc.action, response.Code, response.Body.String())
+		}
+		got := (*requests)[i]
+		if got.Method != http.MethodPost || !strings.HasSuffix(got.Path, "/projects/app/sessions/s1:"+tc.action) || strings.TrimSpace(got.Body) != tc.body {
+			t.Fatalf("%s: unexpected upstream request %#v", tc.action, got)
+		}
+	}
+	invalid := []struct{ action, body string }{
+		{"speak", `{}`},
+		{"speak", `{"text":"   "}`},
+		{"speak", `{"text":"` + strings.Repeat("é", 257) + `"}`}, // 514 UTF-8 bytes
+		{"speak", `{"text":"hi","if_busy":"merge"}`},
+		{"speak", `{"text":"hi","agent_session_id":"other"}`},
+		{"inject", `{"messages":[{"role":"assistant","content":"hi"}]}`},
+		{"interrupt", `{"text":"no body allowed"}`},
+		{"interrupt", `{}`},
+	}
+	for _, tc := range invalid {
+		if response := serve(router, http.MethodPost, "/api/v3/sessions/s1/"+tc.action, tc.body); response.Code != http.StatusBadRequest {
+			t.Errorf("%s %s: got %d %s, want 400", tc.action, tc.body, response.Code, response.Body.String())
+		}
+	}
+	if response := serve(router, http.MethodGet, "/api/v3/sessions/s1/speak", ""); response.Code != http.StatusMethodNotAllowed {
+		t.Errorf("GET speak: got %d, want 405", response.Code)
+	}
+	if response := serve(router, http.MethodPost, "/api/v3/campaigns/c1/speak", "{}"); response.Code != http.StatusNotFound {
+		t.Errorf("campaign speak: got %d, want 404", response.Code)
+	}
+	if len(*requests) != len(cases) {
+		t.Fatalf("invalid actions reached the upstream API: %#v", *requests)
+	}
+}
+
+func TestV3AgentCreateAcceptsGenericHTTPTTSAndAresKeywords(t *testing.T) {
+	router, requests := stubV3(t, func(*http.Request) (int, http.Header, string) {
+		return 201, nil, `{"agent_id":"a1","agent_name":"Support","create_ts":1,"update_ts":1}`
+	})
+	agent := `{"agent_name":"Support","pipeline":{"mode":"cascaded","asr":{"vendor":"ares","language":"en-US","params":{"keywords":["Agora","ConvoAI"]},"credential":{"mode":"managed"}},"llm":{"vendor":"openai","params":{"model":"gpt-4o-mini"},"credential":{"mode":"managed"}},"tts":{"vendor":"generic_http","url":"https://tts.example.com/v1/audio/speech","params":{"model":"tts-1","voice":"alloy"},"credential":{"mode":"byok","fields":{"api_key":"$secrets.providers.tts"}}}}}`
+	response := serve(router, http.MethodPost, "/api/v3/agents", agent)
+	if response.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", response.Code, response.Body.String())
+	}
+	var sent map[string]any
+	_ = json.Unmarshal([]byte((*requests)[0].Body), &sent)
+	asr := jsonObject(jsonObject(sent["pipeline"])["asr"])
+	if keywords, _ := jsonObject(asr["params"])["keywords"].([]any); len(keywords) != 2 {
+		t.Fatalf("expected ARES keywords in params, got %v", asr)
+	}
+	tts := jsonObject(jsonObject(sent["pipeline"])["tts"])
+	if tts["url"] != "https://tts.example.com/v1/audio/speech" || jsonObject(tts["params"])["url"] != nil {
+		t.Fatalf("expected the endpoint in the stage url, got %v", tts)
+	}
+}
+
+func TestV3KeepsUpstreamSuccessStatus(t *testing.T) {
+	status := 201
+	router, _ := stubV3(t, func(*http.Request) (int, http.Header, string) {
+		return status, nil, `{"agent_id":"a1","agent_name":"Support","create_ts":1,"update_ts":1}`
+	})
+	response := serve(router, http.MethodPost, "/api/v3/agents", `{"agent_name":"Support"}`)
+	if response.Code != 201 || !strings.Contains(response.Body.String(), `"agent_id":"a1"`) {
+		t.Fatalf("create: %d %s", response.Code, response.Body.String())
+	}
+	status = 200
+	if response := serve(router, http.MethodGet, "/api/v3/agents/a1", ""); response.Code != 200 {
+		t.Fatalf("get: %d %s", response.Code, response.Body.String())
 	}
 }

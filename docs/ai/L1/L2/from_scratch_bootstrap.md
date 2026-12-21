@@ -26,9 +26,9 @@ Why: provider schemas, SDK builder fields, token behavior, and RTM event details
 Implement these pieces in order:
 
 1. Create a pnpm workspace with `client` as a workspace member and root Make targets that orchestrate backend, frontend, setup, doctor, verify, and clean tasks.
-2. Create `server/` as a Go 1.23+ module with Gin, gin-contrib CORS, godotenv, and `github.com/AgoraIO/agora-agents-go/v2`.
+2. Create `server/` as a Go 1.23+ module with Gin, gin-contrib CORS, godotenv, and `github.com/AgoraIO/agora-agents-go/v3`.
 3. Add `server/.env.example` with `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`, and optional `PORT`.
-4. Implement `server/agent.go` with `agentService` that reads env once, constructs `agentkit.AgoraClient` with `option.AreaUS` (the v3 session API preview is US-only), generates one-hour RTC + RTM client tokens (no ConvoAI service), builds managed `DeepgramSTT`, `OpenAI`, and `MiniMaxTTS` agents, starts them with `agent.CreateSession` (`IdleTimeout: 30`, `MaxDuration: 3600`, `AudioScenario: "chorus"`, no `ExpiresIn`), stores sessions by the returned session ID (`agent_id`), and stops by active session or `client.Sessions.Stop` fallback, treating 404 and 409 `TaskNotRunning` / `TaskConflict` as already stopped.
+4. Implement `server/agent.go` with `agentService` that reads env once, constructs `agentkit.AgoraClient`, generates one-hour RTC + RTM client tokens (no ConvoAI service), builds managed `DeepgramSTT`, `OpenAI`, and `MiniMaxTTS` agents, starts them with `agent.CreateSession` (`IdleTimeout: 30`, `MaxDuration: 3600`, `AudioScenario: "chorus"`, no `ExpiresIn`), stores sessions by the returned session ID (`agent_id`), and stops by active session or `client.Sessions.Stop` fallback, treating 404 and 409 `TaskNotRunning` / `TaskConflict` as already stopped.
 5. Implement `server/main.go` with `GET /get_config`, `POST /startAgent`, and `POST /stopAgent`; load `.env` from the `server/` working directory.
 6. In `GET /get_config`, replace missing, zero, or negative UIDs with a generated non-zero UID, generate a one-hour RTC + RTM token with `agentkit.GenerateClientToken`, and return `{ app_id, token, uid, channel_name, agent_uid }`.
 7. Create a Next.js App Router web app under `client/` with React, TypeScript, Tailwind, `agora-rtc-react`, `agora-rtm`, `agora-agent-client-toolkit`, and `agora-agent-uikit`.
@@ -50,7 +50,7 @@ Implement these pieces in order:
 - `agentService.sessions` is process-local; production multi-instance deployments need external lifecycle state or a stateless stop strategy.
 - `useJoin`, `useLocalMicrophoneTrack`, and `usePublish` own normal mount/unmount lifecycle cleanup.
 - Transcript normalization remaps toolkit `uid="0"` before rendering.
-- Do not set RTM, data-channel, metrics, or error-message switches: v3 rejects them. RTM is the only data channel and is always on, delivering transcripts and agent state; agent metrics and error events are not delivered in the v3 preview.
+- Do not set RTM, data-channel, metrics, or error-message switches: v3 rejects them. RTM is the only data channel and is always on, delivering transcripts and agent state; agent metrics and error events are not delivered on v3 sessions.
 
 ## Official Reference Links
 

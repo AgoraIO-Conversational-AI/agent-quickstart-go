@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math/rand"
 	"net/http"
 	"os"
@@ -13,10 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AgoraIO/agora-agents-go/v2/agentkit"
-	"github.com/AgoraIO/agora-agents-go/v2/agentkit/vendors"
-	"github.com/AgoraIO/agora-agents-go/v2/core"
-	"github.com/AgoraIO/agora-agents-go/v2/option"
+	"github.com/AgoraIO/agora-agents-go/v3/agentkit"
+	"github.com/AgoraIO/agora-agents-go/v3/agentkit/vendors"
+	"github.com/AgoraIO/agora-agents-go/v3/core"
 )
 
 const (
@@ -27,6 +27,19 @@ Agora is a real-time communications company. The product you represent is the Ag
 If you do not know a specific fact about Agora, say so plainly and suggest checking docs.agora.io. Keep most replies to one or two sentences unless the user explicitly asks for more detail.
 `
 	defaultGreeting = "Hi there! I'm Ada, your virtual assistant from Agora. How can I help?"
+
+	// Limits of the v3 API for RTC sessions.
+	maxChannelBytes = 64
+	maxRTCUID       = 2147483647
+)
+
+// Messages for values over the limits. main.go returns them with status 400.
+const (
+	errChannelTooLong     = "channel must be at most 64 bytes"
+	errUIDTooLarge        = "uid must be at most 2147483647"
+	errChannelNameTooLong = "channel_name must be at most 64 bytes"
+	errAgentUIDTooLarge   = "agent_uid must be at most 2147483647"
+	errUserUIDTooLarge    = "user_uid must be at most 2147483647"
 )
 
 type agentService struct {
@@ -105,9 +118,8 @@ func newAgentService() (*agentService, error) {
 		return nil, errors.New("AGORA_APP_ID and AGORA_APP_CERTIFICATE are required")
 	}
 
-	// The v3 preview session API is only available in option.AreaUS.
+	// Area is optional. The default uses the global host, https://agents.api.agora.io.
 	agoraClient := agentkit.NewAgoraClient(agentkit.AgoraClientOptions{
-		Area:           option.AreaUS,
 		AppID:          appID,
 		AppCertificate: certificate,
 	})
@@ -123,6 +135,9 @@ func newAgentService() (*agentService, error) {
 }
 
 func (s *agentService) generateConfig(channel string, uid int) (*configData, error) {
+	if uid > maxRTCUID {
+		return nil, errors.New(errUIDTooLarge)
+	}
 	userUID := uid
 	if userUID <= 0 {
 		userUID = randomInt(1000, 9999999)
@@ -131,6 +146,9 @@ func (s *agentService) generateConfig(channel string, uid int) (*configData, err
 	channelName := strings.TrimSpace(channel)
 	if channelName == "" {
 		channelName = generateChannelName()
+	}
+	if len(channelName) > maxChannelBytes {
+		return nil, errors.New(errChannelTooLong)
 	}
 
 	agentUID := randomInt(10000000, 99999999)
@@ -195,14 +213,14 @@ func (s *agentService) ada() *agentkit.Agent {
 			MaxHistory:     intPtr(50),
 			MaxTokens:      intPtr(1024),
 			Temperature:    float64Ptr(0.7),
-			TopP:           float64Ptr(0.95),
+			TopP:           float64Ptr(0.9),
 		})).
 		WithStt(vendors.NewDeepgramSTT(vendors.DeepgramSTTOptions{
 			Model:    "nova-3",
 			Language: "en",
 		})).
 		WithTts(vendors.NewMiniMaxTTS(vendors.MiniMaxTTSOptions{
-			Model:   "speech_2_6_turbo",
+			Model:   "speech-2.6-turbo",
 			VoiceID: "English_captivating_female1",
 		}))
 }
@@ -217,6 +235,15 @@ func (s *agentService) start(channelName string, agentUID, userUID int) (*startA
 	}
 	if userUID <= 0 {
 		return nil, errors.New("user_uid is required and cannot be empty")
+	}
+	if len(channelName) > maxChannelBytes {
+		return nil, errors.New(errChannelNameTooLong)
+	}
+	if agentUID > maxRTCUID {
+		return nil, errors.New(errAgentUIDTooLarge)
+	}
+	if userUID > maxRTCUID {
+		return nil, errors.New(errUserUIDTooLarge)
 	}
 
 	idleTimeout := 30
@@ -268,9 +295,11 @@ func (s *agentService) stop(agentID string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 
-		if err := session.Stop(ctx); err == nil {
+		err := session.Stop(ctx)
+		if err == nil || sessionAlreadyStopped(err) {
 			return nil
 		}
+		log.Printf("stop agent %s: session handle failed, retrying by session ID: %v", agentID, err)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)

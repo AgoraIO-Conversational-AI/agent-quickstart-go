@@ -35,6 +35,7 @@ import { Label } from "@/components/ui/label";
 import { isValidPhoneNumber, PhoneField } from "@/components/phone-field";
 import { Textarea } from "@/components/ui/textarea";
 import { formatTimestamp, isCampaignDestination, v3Fetch, v3ListAll } from "@/components/v3-api";
+import { diffAgentPatch, isRecord, mergePatch } from "@/lib/v3-contract";
 import { cn } from "@/lib/utils";
 
 type AgentSummary = {
@@ -233,30 +234,6 @@ function choiceFromCredential(value: unknown): string {
   return nestedString(value, ["mode"]) === "byok"
     ? KEEP_CREDENTIAL
     : MANAGED_CREDENTIAL;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-// JSON merge patch from the loaded agent to the edited one: keys that were
-// removed become null. Write-only credentials are never cleared implicitly.
-function mergePatch(
-  previous: unknown,
-  next: Record<string, unknown>,
-): Record<string, unknown> {
-  const patch: Record<string, unknown> = { ...next };
-  if (!isRecord(previous)) return patch;
-  for (const [key, value] of Object.entries(previous)) {
-    if (key === "credential") continue;
-    const nextValue = next[key];
-    if (!(key in next)) {
-      if (value !== null && value !== undefined) patch[key] = null;
-    } else if (isRecord(value) && isRecord(nextValue)) {
-      patch[key] = mergePatch(value, nextValue);
-    }
-  }
-  return patch;
 }
 
 const DEFAULT_VARIABLES = {
@@ -462,6 +439,9 @@ export function AgentStudioPanel({
   const agentActionsAnchorRef = useRef<HTMLDivElement | null>(null);
   // The saved agent as last loaded; updates are sent as a merge patch against it.
   const loadedAgentRef = useRef<Record<string, unknown> | null>(null);
+  const loadedFormBodyRef = useRef<Record<string, unknown> | null>(null);
+  const captureBaselineRef = useRef(false);
+  const [loadedAgentVersion, setLoadedAgentVersion] = useState(0);
   const [savingCampaign, setSavingCampaign] = useState(false);
   const [campaignActionId, setCampaignActionId] = useState("");
   const [testAgentPickerOpen, setTestAgentPickerOpen] = useState(false);
@@ -683,6 +663,8 @@ export function AgentStudioPanel({
 
   const resetAgentDetailsState = useCallback((blank = false) => {
     loadedAgentRef.current = null;
+    loadedFormBodyRef.current = null;
+    captureBaselineRef.current = false;
     setAgentName(blank ? "" : "Outbound concierge");
     setSystemPrompt(
       blank
@@ -725,6 +707,9 @@ export function AgentStudioPanel({
         variables: detail.variables ?? null,
         pipeline: detail.pipeline ?? null,
       };
+      loadedFormBodyRef.current = null;
+      captureBaselineRef.current = true;
+      setLoadedAgentVersion((version) => version + 1);
       setAgentName(name);
       setSystemPrompt(detail.instructions || "");
       setGreetingMessage(detail.greeting?.text || "");
@@ -733,13 +718,18 @@ export function AgentStudioPanel({
       if (!isRecord(pipeline)) return;
 
       const asr = nestedRecord(pipeline, ["asr"]);
-      setAsrVendor(nestedString(asr, ["vendor"]) || "ares");
+      const configuredAsrVendor = nestedString(asr, ["vendor"]) || "ares";
+      const loadedAsrParams = nestedRecord(asr, ["params"]);
+      setAsrVendor(configuredAsrVendor);
       setAsrLanguage(
         nestedString(asr, ["language"]) ||
           nestedString(asr, ["params", "language"]) ||
           "en-US",
       );
-      setAsrParamsJson(providerParamsJson(nestedRecord(asr, ["params"])));
+      setAsrParamsJson(providerParamsJson(loadedAsrParams));
+      setAsrProviderValues(
+        providerValuesFromParams("asr", configuredAsrVendor, loadedAsrParams),
+      );
       setAsrCredential(choiceFromCredential(asr.credential));
 
       const llm = nestedRecord(pipeline, ["llm"]);
@@ -752,8 +742,13 @@ export function AgentStudioPanel({
       setLlmCredential(choiceFromCredential(llm.credential));
 
       const tts = nestedRecord(pipeline, ["tts"]);
-      setTtsVendor(nestedString(tts, ["vendor"]) || "minimax");
-      setTtsParamsJson(providerParamsJson(nestedRecord(tts, ["params"])));
+      const configuredTtsVendor = nestedString(tts, ["vendor"]) || "minimax";
+      const loadedTtsParams = nestedRecord(tts, ["params"]);
+      setTtsVendor(configuredTtsVendor);
+      setTtsParamsJson(providerParamsJson(loadedTtsParams));
+      setTtsProviderValues(
+        providerValuesFromParams("tts", configuredTtsVendor, loadedTtsParams),
+      );
       setTtsModel(
         nestedString(tts, ["params", "model"]) ||
           nestedString(tts, ["params", "model_id"]),
@@ -956,7 +951,7 @@ export function AgentStudioPanel({
     }
   }
 
-  function buildAgentBody(): Record<string, unknown> {
+  function buildAgentBody(options?: { forUpdate?: boolean }): Record<string, unknown> {
     if (ttsVendor === "humeai") {
       throw new Error("Hume AI TTS is no longer supported. Select another TTS vendor.");
     }
@@ -1137,20 +1132,34 @@ export function AgentStudioPanel({
           "tts",
           ttsVendor,
         ),
-        turn_detection: {
-          start_of_speech: { type: "vad", prefix_padding_ms: 800 },
-          end_of_speech: { type: "vad", silence_duration_ms: 480 },
-          interruption: { mode: "start_of_speech" },
-        },
-        silence_config: {
-          enabled: true,
-          action: "think",
-          content: "politely ask if the user is still online",
-          timeout_ms: 10000,
-        },
+        ...(options?.forUpdate
+          ? {}
+          : {
+              turn_detection: {
+                start_of_speech: { type: "vad", prefix_padding_ms: 800 },
+                end_of_speech: { type: "vad", silence_duration_ms: 480 },
+                interruption: { mode: "start_of_speech" },
+              },
+              silence_config: {
+                enabled: true,
+                action: "think",
+                content: "politely ask if the user is still online",
+                timeout_ms: 10000,
+              },
+            }),
       },
     };
   }
+
+  useEffect(() => {
+    if (!captureBaselineRef.current || !selectedAgentId) return;
+    captureBaselineRef.current = false;
+    try {
+      loadedFormBodyRef.current = buildAgentBody({ forUpdate: true });
+    } catch {
+      loadedFormBodyRef.current = null;
+    }
+  }, [loadedAgentVersion, selectedAgentId]);
 
   async function saveAgent(event: FormEvent) {
     event.preventDefault();
@@ -1211,7 +1220,19 @@ export function AgentStudioPanel({
       if (!loadedAgentRef.current) {
         throw new Error("Load a cascaded agent before saving changes.");
       }
-      const patch = mergePatch(loadedAgentRef.current, buildAgentBody());
+      const nextBody = buildAgentBody({ forUpdate: true });
+      const patch = loadedFormBodyRef.current
+        ? diffAgentPatch(loadedFormBodyRef.current, nextBody)
+        : mergePatch(loadedAgentRef.current, nextBody);
+      if (Object.keys(patch).length === 0) {
+        setAgentFormDirty(false);
+        setNotice({
+          kind: "success",
+          placement,
+          message: "No changes to save.",
+        });
+        return;
+      }
       const updated = await v3Fetch<AgentSummary>(
         `agents/${encodeURIComponent(selectedAgentId)}`,
         { method: "PATCH", body: JSON.stringify(patch) },

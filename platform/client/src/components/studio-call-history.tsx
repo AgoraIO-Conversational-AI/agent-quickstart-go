@@ -20,6 +20,7 @@ import {
   type SessionDetail,
 } from "@/components/v3-api";
 import { cn } from "@/lib/utils";
+import { sessionMatchesAgent } from "@/lib/v3-contract";
 
 export function StudioCallHistory({
   agentId,
@@ -63,11 +64,7 @@ export function StudioCallHistory({
         ),
       );
       const next = details
-        .filter((session) =>
-          agentId && session.agent_id
-            ? session.agent_id === agentId
-            : session.agent_name === agentName,
-        )
+        .filter((session) => sessionMatchesAgent(session, agentId, agentName))
         .sort(
           (a, b) =>
             (b.start_ts ?? b.create_ts ?? 0) - (a.start_ts ?? a.create_ts ?? 0),
@@ -95,7 +92,7 @@ export function StudioCallHistory({
           <div>
             <CardTitle className="text-lg">Session history</CardTitle>
             <CardDescription>
-              Recent sessions for the selected agent, matched by agent name.
+              Recent sessions for the selected agent.
             </CardDescription>
           </div>
           <Button

@@ -227,14 +227,14 @@ Production defaults to SSO. `AUTH_MODE=bypass` is ignored in production unless
 
 ## SDK version
 
-The demo pins commit `45d1c0c8f63d` (Clause GA contract) from the Go SDK's v3 Platform work.
+The demo pins commit `4148d8aa5b5d` (Clause GA contract) from the Go SDK's v3 Platform work.
 The Go module path still ends in `/v2`. Its `/v3` package provides the Platform API.
 Use `go mod download` to install the pinned version. To update, select a reviewed
 commit from [SDK PR 146](https://github.com/AgoraIO/agora-agents-go/pull/146)
 and use its commit hash in place of the one below.
 
 ```bash
-go get github.com/AgoraIO/agora-agents-go/v2@45d1c0c8f63da282ed2fe9ce2e628f8d210b13aa
+go get github.com/AgoraIO/agora-agents-go/v2@4148d8aa5b5da36c192b3cc59e1c00e9738add55
 go mod tidy
 go test ./...
 ```

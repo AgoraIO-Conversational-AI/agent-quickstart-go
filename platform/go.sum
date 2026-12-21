@@ -1,5 +1,7 @@
 github.com/AgoraIO/agora-agents-go/v2 v2.21.1-0.20261219155844-45d1c0c8f63d h1:alap7YD3IfxrLShoQou7le9M/rFZIuFfALBGyiev/DQ=
 github.com/AgoraIO/agora-agents-go/v2 v2.21.1-0.20261219155844-45d1c0c8f63d/go.mod h1:NijFdWu9pz9NVQm4vwl1fZsrIXbpJc+u1+KmpADIgnU=
+github.com/AgoraIO/agora-agents-go/v2 v2.21.1-0.20261221133321-4148d8aa5b5d h1:Lb/WKuLiwrmYO2hsfhcIoeJz4abOuLSYFv+0aep+WWw=
+github.com/AgoraIO/agora-agents-go/v2 v2.21.1-0.20261221133321-4148d8aa5b5d/go.mod h1:NijFdWu9pz9NVQm4vwl1fZsrIXbpJc+u1+KmpADIgnU=
 github.com/bytedance/sonic v1.11.6 h1:oUp34TzMlL+OY1OUWxHqsdkgC/Zfc85zGqw9siXjrc0=
 github.com/bytedance/sonic v1.11.6/go.mod h1:LysEHSvpvDySVdC2f87zGWf6CIKJcAvqab1ZaiQtds4=
 github.com/bytedance/sonic/loader v0.1.1 h1:c+e5Pt1k/cy5wMveRDyk2X4B9hF4g7an8N3zCYjJFNM=

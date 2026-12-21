@@ -3,7 +3,7 @@ module agent-quickstart-go/server
 go 1.23.0
 
 require (
-	github.com/AgoraIO/agora-agents-go/v2 v2.21.1-0.20261219155844-45d1c0c8f63d
+	github.com/AgoraIO/agora-agents-go/v2 v2.21.1-0.20261221133321-4148d8aa5b5d
 	github.com/gin-contrib/cors v1.7.6
 	github.com/gin-gonic/gin v1.11.0
 	github.com/joho/godotenv v1.5.1

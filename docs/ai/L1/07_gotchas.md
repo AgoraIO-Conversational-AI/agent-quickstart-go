@@ -85,7 +85,7 @@ Agent settings belong in `server/agent.go`; the browser only consumes the result
 - Managed MiniMax accepts only `speech-2.6-turbo` or `speech-2.8-turbo`; the underscore form (`speech_2_6_turbo`) is rejected for managed credentials. AgentKit sends `voice_setting.speed: 1` by default.
 - Platform session status values are lowercase (`starting`, `running`, `stopping`, `stopped`, `failed`), and session start returns `201`.
 - Interrupt, speak, and think are not available on Platform sessions.
-- `server/go.mod` pins the v3 preview by pseudo-version (`v2.21.1-0.20261219155844-45d1c0c8f63d`), because the Go preview is not tagged. `go get -u` would move it to the stable v2 line, which has no v3 sessions.
+- `server/go.mod` pins the v3 preview by pseudo-version (`v2.21.1-0.20261221133321-4148d8aa5b5d`), because the Go preview is not tagged. `go get -u` would move it to the stable v2 line, which has no v3 sessions.
 
 ## Toolkit 2.10.0 Migration
 

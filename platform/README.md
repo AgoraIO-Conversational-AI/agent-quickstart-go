@@ -213,15 +213,8 @@ Production defaults to SSO. `AUTH_MODE=bypass` is ignored in production unless
 
 ## SDK version
 
-`go.mod` pins a commit of `github.com/AgoraIO/agora-agents-go/v3`. Its
-`platform` package provides the low-level v3 API. Replace the pin with the
-released `v3.0.0` once it is published:
-
-```bash
-go get github.com/AgoraIO/agora-agents-go/v3@v3.0.0
-go mod tidy
-go test ./...
-```
+`go.mod` requires `github.com/AgoraIO/agora-agents-go/v3` `v3.0.0`. Its
+`platform` package provides the low-level v3 API.
 
 For telephony, set the project App ID and the Agora customer ID and customer
 secret. The server uses Basic authentication and sends a registered number ID

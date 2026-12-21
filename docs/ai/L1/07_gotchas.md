@@ -84,7 +84,7 @@ Agent settings belong in `server/agent.go`; the browser only consumes the result
 - `CreateSession` rejects `ExpiresIn`; use `MaxDuration`.
 - `session.Start` returns a session ID (returned as `agent_id`); stop falls back to `client.Sessions.Stop`, which treats 404 and 409 `TaskNotRunning` / `TaskConflict` as already stopped.
 - The SDK also supports `Speak`, `Inject` and `Interrupt` on a running session; this quickstart does not use them.
-- `server/go.mod` pins the SDK by commit (`v3.0.0-20261221160849-681d6c17437c`). Replace it with `v3.0.0` once it is published.
+- `server/go.mod` requires the SDK at `v3.0.0`.
 
 ## Toolkit 2.10.0 Migration
 

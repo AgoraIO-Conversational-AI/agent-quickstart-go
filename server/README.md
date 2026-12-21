@@ -2,7 +2,7 @@
 
 Gin-based Agora Conversational AI backend using the official Go SDK: `github.com/AgoraIO/agora-agents-go/v3`.
 
-> **SDK 3.0.0.** `go.mod` pins the SDK by commit. Replace the pin with the released `v3.0.0` once it is published. The region is optional and defaults to global.
+> **SDK 3.0.0.** `go.mod` requires `github.com/AgoraIO/agora-agents-go/v3` `v3.0.0`. The region is optional and defaults to global.
 
 ## Quick Start
 

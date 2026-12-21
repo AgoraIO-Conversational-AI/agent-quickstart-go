@@ -3,7 +3,7 @@ module github.com/AgoraIO/agent-studio-api-demo-go
 go 1.21
 
 require (
-	github.com/AgoraIO/agora-agents-go/v3 v3.0.0-20261221160849-681d6c17437c
+	github.com/AgoraIO/agora-agents-go/v3 v3.0.0
 	github.com/gin-gonic/gin v1.10.0
 	github.com/golang-jwt/jwt/v5 v5.2.2
 	github.com/google/uuid v1.6.0

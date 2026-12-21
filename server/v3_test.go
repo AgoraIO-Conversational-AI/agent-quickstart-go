@@ -246,6 +246,9 @@ func TestStartRejectsValuesOverRTCLimits(t *testing.T) {
 		{`{"channelName":"` + strings.Repeat("c", 65) + `","rtcUid":1,"userUid":2}`, errChannelNameTooLong},
 		{`{"channelName":"room","rtcUid":2147483648,"userUid":2}`, errAgentUIDTooLarge},
 		{`{"channelName":"room","rtcUid":1,"userUid":2147483648}`, errUserUIDTooLarge},
+		// Numeric strings are not accepted at all, whatever their size.
+		{`{"channelName":"room","rtcUid":"2147483648","userUid":2}`, "Invalid request body"},
+		{`{"channelName":"room","rtcUid":1,"userUid":99999999999999999999}`, "Invalid request body"},
 	}
 	for _, tc := range cases {
 		request := httptest.NewRequest(http.MethodPost, "/startAgent", strings.NewReader(tc.body))
@@ -258,7 +261,7 @@ func TestStartRejectsValuesOverRTCLimits(t *testing.T) {
 			t.Errorf("%s: got %d %s, want 400 %q", tc.body, response.Code, response.Body.String(), tc.detail)
 		}
 	}
-	for _, query := range []string{"?channel=" + strings.Repeat("c", 65), "?uid=2147483648"} {
+	for _, query := range []string{"?channel=" + strings.Repeat("c", 65), "?uid=2147483648", "?uid=99999999999999999999"} {
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/get_config"+query, nil))
 		if response.Code != http.StatusBadRequest {

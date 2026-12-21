@@ -74,7 +74,7 @@ If `AGENT_BACKEND_URL` is unset/empty, **no rewrites register** — the client c
 | ----- | ------------ | ------------------------------------------------------------ |
 | STT   | `DeepgramSTT`| `model: "nova-3"`, `language: "en"`                           |
 | LLM   | `OpenAI`     | `model: "gpt-4o-mini"`, `MaxHistory: 15`, `MaxTokens: 1024`, `Temperature: 0.7`, `TopP: 0.95` |
-| TTS   | `MiniMaxTTS` | `model: "speech_2_6_turbo"`, `voiceId: "English_captivating_female1"` |
+| TTS   | `MiniMaxTTS` | `model: "speech-2.6-turbo"`, `voiceId: "English_captivating_female1"` |
 | VAD   | Agora        | `SpeechThreshold: 0.5`, start mode `vad`, `InterruptDurationMs: 160`, `PrefixPaddingMs: 300`, end mode `vad`, `SilenceDurationMs: 480` |
 
 Session options: `IdleTimeout: 30`, `MaxDuration: 3600`, `AudioScenario: "chorus"`. There are no RTM, data-channel, metrics, or error-message switches: v3 rejects them. RTM is the only data channel and is always on; agent metrics and error events are not delivered in this preview.

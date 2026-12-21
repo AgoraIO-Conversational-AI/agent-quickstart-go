@@ -41,7 +41,7 @@ agent := agentkit.NewAgent(
         Language: "en",
     })).
     WithTts(vendors.NewMiniMaxTTS(vendors.MiniMaxTTSOptions{
-        Model:   "speech_2_6_turbo",
+        Model:   "speech-2.6-turbo",
         VoiceID: "English_captivating_female1",
     }))
 ```
@@ -123,7 +123,7 @@ Replace the corresponding `vendors.New*` constructor. The SDK exposes alternativ
 
 The client stores `agent_id` in `agoraData` and later passes it to `/api/stopAgent`.
 
-Stop is best-effort from the browser perspective: `LandingPage` catches and logs stop failures. On the server, `agentService.stop` tries `session.Stop(ctx)` on the in-memory session first (mutex-protected), then falls back to `v3SessionStopper`, which calls `client.Sessions.Stop(ctx, sessionID)`, and returns any fallback error. `sessionAlreadyStopped` treats 404 and 409 `TaskNotRunning` / `TaskConflict` as already stopped, so repeated stops succeed. Interrupt, speak, and think are not available on Platform sessions.
+Stop is best-effort from the browser perspective: `LandingPage` catches and logs stop failures. On the server, `agentService.stop` tries `session.Stop(ctx)` on the in-memory session first (mutex-protected), then falls back to `v3SessionStopper`, which calls `client.Sessions.Stop(ctx, sessionID)`, and returns any fallback error. `sessionAlreadyStopped` treats 404 and 409 `TaskNotRunning` / `TaskConflict` as already stopped, so repeated stops succeed. Platform sessions also support `:speak`, `:inject`, and `:interrupt` actions (`AgentSession.Speak`, `Inject`, `InterruptWithReceipt`); this quickstart does not call them.
 
 ## Verification
 

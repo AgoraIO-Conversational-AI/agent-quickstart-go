@@ -56,7 +56,7 @@ When adding a new field, mirror its name in both `server/main.go` (or `agent.go`
 
 ## Testing
 
-- Go: `server/main_test.go` covers `parseOptionalInt`, `isValidationError`, `newAgentService` env requirement, `generateConfig`, `start`/`stop` validation, and `newRouter` validation routes. `server/v3_test.go` covers the RTC + RTM-only client token, `sessionAlreadyStopped`, and real `start`/`stop` against a local Platform API stub (`AGORA_AGENTS_V3_BASE_URL`). Add new helpers' tests alongside.
+- Go: `server/main_test.go` covers `parseOptionalInt`, `isValidationError`, `newAgentService` env requirement, `generateConfig`, `start`/`stop` validation, and `newRouter` validation routes. `server/v3_test.go` covers the RTC + RTM-only client token, `sessionAlreadyStopped` (raw and `*v3.APIError` errors), real `start`/`stop` against a local Platform API stub (`AGORA_AGENTS_V3_BASE_URL`) that returns the GA `201` lowercase session, and the 64-byte channel / 2147483647 UID limits. Add new helpers' tests alongside.
 - Client: no Vitest harness. The three `client/scripts/*.ts` files are the regression suite — extend them when contracts change.
 
 ## File Naming

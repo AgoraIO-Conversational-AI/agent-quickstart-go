@@ -148,6 +148,20 @@ Then use the browser UI to:
 5. Place an outbound test call.
 6. Verify call status, transcript, history, and campaign workflows.
 
+The agent editor follows the Clause GA provider contract. Managed credentials
+are sent as `{"mode": "managed"}` and offered only for vendors that support
+them (ARES and Deepgram ASR, OpenAI LLM, and Cartesia, Fish Audio, MiniMax,
+and OpenAI TTS). Secret references use each vendor's credential field, such as
+`key` for Microsoft, ElevenLabs, and MiniMax and `api_subscription_key` for
+Sarvam TTS. Hume AI TTS is retired. Sarvam TTS defaults to `bulbul:v3`,
+MiniMax keeps `voice_setting.speed: 1` and needs a Group ID with your own key,
+managed OpenAI TTS uses `tts-1` at `https://api.openai.com/v1/audio/speech`,
+Google Vertex AI LLM uses the `vertexai` vendor,
+ARES accepts up to 128 `keywords`, the `custom` LLM model is optional, and
+`generic_http` TTS takes an HTTPS stage `url`. Amazon ASR and TTS need two
+credential fields, so the editor does not offer them; create those agents
+through the API.
+
 ## Configuration
 
 The server loads `.env` from the project root. The committed `env.example`
@@ -213,14 +227,14 @@ Production defaults to SSO. `AUTH_MODE=bypass` is ignored in production unless
 
 ## SDK version
 
-The demo pins commit `64b54ca90fe7` from the Go SDK's `release/v3-platform` branch.
+The demo pins commit `45d1c0c8f63d` (Clause GA contract) from the Go SDK's v3 Platform work.
 The Go module path still ends in `/v2`. Its `/v3` package provides the Platform API.
 Use `go mod download` to install the pinned version. To update, select a reviewed
-commit from [SDK PR 144](https://github.com/AgoraIO/agora-agents-go/pull/144)
+commit from [SDK PR 146](https://github.com/AgoraIO/agora-agents-go/pull/146)
 and use its commit hash in place of the one below.
 
 ```bash
-go get github.com/AgoraIO/agora-agents-go/v2@64b54ca90fe7
+go get github.com/AgoraIO/agora-agents-go/v2@45d1c0c8f63da282ed2fe9ce2e628f8d210b13aa
 go mod tidy
 go test ./...
 ```
@@ -250,7 +264,8 @@ guarantee an `analysis` field for variables marked `extract: true`.
    `v3.NewClient(appID, option.WithBasicAuth(...))` for the selected project.
 4. PATCH on agents, numbers, and campaigns, and DELETE on secrets, first GET the
    resource to read its ETag and then write with `If-Match` (last write wins).
-5. The SDK's parsed body is returned as JSON. Upstream errors return the
+5. The SDK's parsed body is returned as JSON with the upstream success status
+   (for example `201` on create). Upstream errors return the
    upstream status with `{error, reason, requestId, details}`.
    Errors are mapped by the SDK's error category. Malformed input (unknown
    body fields, non-integer query values) and SDK validation errors are a 400
@@ -260,10 +275,19 @@ guarantee an `analysis` field for variables marked `extract: true`.
    server-side.
 
 Resources: `agents`, `secrets` (id = set name), `numbers`, `campaigns`
-(actions `pause`, `resume`, `cancel`), and `sessions` (read-only plus
-`stop`). List queries pass through `limit`, `cursor`, `order`, plus `status`,
-`channel`, `started_after`, `started_before` for sessions and `status` for
-campaigns.
+(actions `pause`, `resume`, `cancel`), and `sessions` (read-only plus the
+`stop`, `speak`, `inject`, and `interrupt` actions). List queries pass through
+`limit`, `cursor`, `order`, plus `status`, `channel`, `started_after`,
+`started_before` for sessions and `status` for campaigns. Session lists never
+send `order`, and session `status` filters are lowercase (`running,stopped`).
+`POST` on `secrets` and `campaigns` forwards an optional `Idempotency-Key`
+request header; the editor sends a fresh UUID per create.
+
+The proxy forwards the Clause GA request shapes: number bindings use
+`inbound.agent_id` (`{"inbound": null}` unbinds), call policies use
+`max_call_duration_ms` (up to 72 hours) with optional `transfer_enabled` and
+`transfer` rules, campaign `transport.from` is a list of number IDs, and
+campaign contacts may be E.164 numbers or SIP usernames.
 
 ### Outbound test call
 
@@ -288,6 +312,7 @@ campaigns.
 | `GET`, `POST`, `PATCH`, `DELETE` | `/api/v3/{resource}[/{id}]` | Authenticated v3 resource operations through the SDK |
 | `POST` | `/api/v3/campaigns/{id}/{pause\|resume\|cancel}` | Campaign actions |
 | `POST` | `/api/v3/sessions/{id}/stop` | Stop a session |
+| `POST` | `/api/v3/sessions/{id}/{speak\|inject\|interrupt}` | Session actions; returns a `SessionActionReceipt` |
 | `POST` | `/api/call` | Place a one-off outbound test call (v3 session) |
 
 The browser calls the local `/api/v3/sessions/{id}/stop` route. The SDK sends a bodyless `POST /sessions/{agent_session_id}:stop` to Agora. Use the runtime session ID. A `stopping` result is pending, so retrieve the session to confirm completion.
@@ -334,7 +359,8 @@ return JSON `405` responses. They are never handled by the SPA fallback.
 - Preserve upstream status codes and JSON bodies where the server is acting as
   a Studio proxy.
 - Validate outbound call input before loading an agent or creating a call.
-- Keep `agentSessionId` nullable and default missing call status to `STARTING`.
+- Keep `agentSessionId` nullable and default missing call status to `starting`
+  (GA session status values are lowercase).
 - Register API routes before the SPA fallback. Unknown `/api/*` paths must
   return JSON, not `index.html`.
 - Use bounded `http.Client` timeouts for every external request.

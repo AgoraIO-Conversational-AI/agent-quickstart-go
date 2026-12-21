@@ -239,7 +239,7 @@ func TestV3CampaignAcceptsNumberListAndSIPUsernames(t *testing.T) {
 		return 201, nil, `{"campaign_id":"c1","name":"Follow-up","status":"scheduled"}`
 	})
 	campaign := `{"name":"Follow-up","agent_id":"a1","transport":{"type":"telephony","from":["n1"]},"contacts":[{"phone":"+12025550123"},{"phone":"front-desk"}],"schedule":{"mode":"immediate"}}`
-	if response := serve(router, http.MethodPost, "/api/v3/campaigns", campaign); response.Code != http.StatusOK {
+	if response := serve(router, http.MethodPost, "/api/v3/campaigns", campaign); response.Code != http.StatusCreated {
 		t.Fatalf("campaign create: %d %s", response.Code, response.Body.String())
 	}
 	if sent := (*requests)[0].Body; !strings.Contains(sent, `"from":["n1"]`) || !strings.Contains(sent, `"phone":"front-desk"`) {
@@ -275,7 +275,7 @@ func TestV3ForwardsOptionalIdempotencyKey(t *testing.T) {
 	for _, tc := range []struct{ path, body, key string }{
 		{"/api/v3/secrets", secret, key}, {"/api/v3/secrets", secret, ""}, {"/api/v3/campaigns", campaign, key},
 	} {
-		if response := serveWithKey(router, http.MethodPost, tc.path, tc.body, tc.key); response.Code != http.StatusOK {
+		if response := serveWithKey(router, http.MethodPost, tc.path, tc.body, tc.key); response.Code != http.StatusCreated {
 			t.Fatalf("%s: %d %s", tc.path, response.Code, response.Body.String())
 		}
 	}
@@ -335,7 +335,7 @@ func TestV3AgentCreateAcceptsGenericHTTPTTSAndAresKeywords(t *testing.T) {
 	})
 	agent := `{"agent_name":"Support","pipeline":{"mode":"cascaded","asr":{"vendor":"ares","language":"en-US","params":{"keywords":["Agora","ConvoAI"]},"credential":{"mode":"managed"}},"llm":{"vendor":"openai","params":{"model":"gpt-4o-mini"},"credential":{"mode":"managed"}},"tts":{"vendor":"generic_http","url":"https://tts.example.com/v1/audio/speech","params":{"model":"tts-1","voice":"alloy"},"credential":{"mode":"byok","fields":{"api_key":"$secrets.providers.tts"}}}}}`
 	response := serve(router, http.MethodPost, "/api/v3/agents", agent)
-	if response.Code != http.StatusOK {
+	if response.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", response.Code, response.Body.String())
 	}
 	var sent map[string]any
@@ -347,5 +347,20 @@ func TestV3AgentCreateAcceptsGenericHTTPTTSAndAresKeywords(t *testing.T) {
 	tts := jsonObject(jsonObject(sent["pipeline"])["tts"])
 	if tts["url"] != "https://tts.example.com/v1/audio/speech" || jsonObject(tts["params"])["url"] != nil {
 		t.Fatalf("expected the endpoint in the stage url, got %v", tts)
+	}
+}
+
+func TestV3KeepsUpstreamSuccessStatus(t *testing.T) {
+	status := 201
+	router, _ := stubV3(t, func(*http.Request) (int, http.Header, string) {
+		return status, nil, `{"agent_id":"a1","agent_name":"Support","create_ts":1,"update_ts":1}`
+	})
+	response := serve(router, http.MethodPost, "/api/v3/agents", `{"agent_name":"Support"}`)
+	if response.Code != 201 || !strings.Contains(response.Body.String(), `"agent_id":"a1"`) {
+		t.Fatalf("create: %d %s", response.Code, response.Body.String())
+	}
+	status = 200
+	if response := serve(router, http.MethodGet, "/api/v3/agents/a1", ""); response.Code != 200 {
+		t.Fatalf("get: %d %s", response.Code, response.Body.String())
 	}
 }

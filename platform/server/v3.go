@@ -211,6 +211,23 @@ func v3Dispatch(ctx context.Context, api *v3.Client, method, resource, id, actio
 		switch {
 		case resource == "sessions" && action == "stop":
 			return body(api.Sessions.Stop(ctx, id))
+		case resource == "sessions" && action == "speak":
+			input, err := decode[v3.SpeakActionRequest](raw)
+			if err != nil {
+				return nil, err
+			}
+			return body(api.Sessions.Speak(ctx, id, input))
+		case resource == "sessions" && action == "inject":
+			input, err := decode[v3.InjectActionRequest](raw)
+			if err != nil {
+				return nil, err
+			}
+			return body(api.Sessions.Inject(ctx, id, input))
+		case resource == "sessions" && action == "interrupt":
+			if len(bytes.TrimSpace(raw)) > 0 {
+				return nil, &routeError{http.StatusBadRequest, "Interrupt takes no request body."}
+			}
+			return body(api.Sessions.Interrupt(ctx, id))
 		case resource == "campaigns" && action == "pause":
 			return body(api.Campaigns.Pause(ctx, id))
 		case resource == "campaigns" && action == "resume":
@@ -347,13 +364,18 @@ func v3Dispatch(ctx context.Context, api *v3.Client, method, resource, id, actio
 
 var v3Resources = map[string]bool{"agents": true, "secrets": true, "numbers": true, "campaigns": true, "sessions": true}
 
+// v3Actions lists the POST /{resource}/{id}/{action} routes.
+var v3Actions = map[string]map[string]bool{
+	"campaigns": {"pause": true, "resume": true, "cancel": true},
+	"sessions":  {"stop": true, "speak": true, "interrupt": true, "inject": true},
+}
+
 // v3RouteShapeError rejects disallowed method/path shapes before any credentials are needed.
 func v3RouteShapeError(method, resource, action string) error {
 	switch {
 	case action != "" && method != http.MethodPost:
 		return errMethodNotAllowed
-	case action != "" && !(resource == "sessions" && action == "stop") &&
-		!(resource == "campaigns" && (action == "pause" || action == "resume" || action == "cancel")):
+	case action != "" && !v3Actions[resource][action]:
 		return errUnknownEndpoint
 	case action == "" && resource == "sessions" && method != http.MethodGet:
 		return errMethodNotAllowed // sessions start only through /api/call

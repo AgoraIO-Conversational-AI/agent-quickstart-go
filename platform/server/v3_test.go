@@ -283,3 +283,48 @@ func TestV3ForwardsOptionalIdempotencyKey(t *testing.T) {
 		t.Fatalf("unexpected idempotency keys %q", keys)
 	}
 }
+
+func TestV3SessionActions(t *testing.T) {
+	router, requests := stubV3(t, func(*http.Request) (int, http.Header, string) {
+		return 200, nil, `{"agent_session_id":"s1","channel":"room","start_ts":1}`
+	})
+	cases := []struct{ action, body string }{
+		{"speak", `{"text":"One moment please.","if_busy":"queue"}`},
+		{"inject", `{"messages":[{"role":"user","content":"What's my balance?"}]}`},
+		{"interrupt", ""},
+	}
+	for i, tc := range cases {
+		response := serve(router, http.MethodPost, "/api/v3/sessions/s1/"+tc.action, tc.body)
+		if response.Code != 200 || !strings.Contains(response.Body.String(), `"agent_session_id":"s1"`) {
+			t.Fatalf("%s: %d %s", tc.action, response.Code, response.Body.String())
+		}
+		got := (*requests)[i]
+		if got.Method != http.MethodPost || !strings.HasSuffix(got.Path, "/projects/app/sessions/s1:"+tc.action) || strings.TrimSpace(got.Body) != tc.body {
+			t.Fatalf("%s: unexpected upstream request %#v", tc.action, got)
+		}
+	}
+	invalid := []struct{ action, body string }{
+		{"speak", `{}`},
+		{"speak", `{"text":"   "}`},
+		{"speak", `{"text":"` + strings.Repeat("é", 257) + `"}`}, // 514 UTF-8 bytes
+		{"speak", `{"text":"hi","if_busy":"merge"}`},
+		{"speak", `{"text":"hi","agent_session_id":"other"}`},
+		{"inject", `{"messages":[{"role":"assistant","content":"hi"}]}`},
+		{"interrupt", `{"text":"no body allowed"}`},
+		{"interrupt", `{}`},
+	}
+	for _, tc := range invalid {
+		if response := serve(router, http.MethodPost, "/api/v3/sessions/s1/"+tc.action, tc.body); response.Code != http.StatusBadRequest {
+			t.Errorf("%s %s: got %d %s, want 400", tc.action, tc.body, response.Code, response.Body.String())
+		}
+	}
+	if response := serve(router, http.MethodGet, "/api/v3/sessions/s1/speak", ""); response.Code != http.StatusMethodNotAllowed {
+		t.Errorf("GET speak: got %d, want 405", response.Code)
+	}
+	if response := serve(router, http.MethodPost, "/api/v3/campaigns/c1/speak", "{}"); response.Code != http.StatusNotFound {
+		t.Errorf("campaign speak: got %d, want 404", response.Code)
+	}
+	if len(*requests) != len(cases) {
+		t.Fatalf("invalid actions reached the upstream API: %#v", *requests)
+	}
+}

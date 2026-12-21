@@ -259,7 +259,7 @@ guarantee an `analysis` field for variables marked `extract: true`.
 
 Resources: `agents`, `secrets` (id = set name), `numbers`, `campaigns`
 (actions `pause`, `resume`, `cancel`), and `sessions` (read-only plus
-`stop`). List queries pass through `limit`, `cursor`, `order`, plus `status`,
+`stop`, `speak`, `interrupt`, and `inject`). List queries pass through `limit`, `cursor`, `order`, plus `status`,
 `channel`, `started_after`, `started_before` for sessions and `status` for
 campaigns.
 
@@ -272,6 +272,13 @@ campaigns.
    maximum duration.
 3. The response is `{ok, agentSessionId, status}`; the browser polls
    `/api/v3/sessions/{agentSessionId}`.
+
+The call panel can also steer a running session. **Speak** makes the agent say
+a line of up to 512 UTF-8 bytes once it has finished talking, and works with
+cascaded agents only. **Interrupt** stops the current reply without ending the
+session. **End session** stops the session. The `inject` route sends one user
+message to the agent. It has no button in the UI. `interrupt` takes no body,
+and the bodies of `speak` and `inject` are checked before Agora is called.
 
 ## Server routes
 
@@ -286,6 +293,7 @@ campaigns.
 | `GET`, `POST`, `PATCH`, `DELETE` | `/api/v3/{resource}[/{id}]` | Authenticated v3 resource operations through the SDK |
 | `POST` | `/api/v3/campaigns/{id}/{pause\|resume\|cancel}` | Campaign actions |
 | `POST` | `/api/v3/sessions/{id}/stop` | Stop a session |
+| `POST` | `/api/v3/sessions/{id}/{speak\|interrupt\|inject}` | Speak a line, stop the current reply, or send a user message |
 | `POST` | `/api/call` | Place a one-off outbound test call (v3 session) |
 
 The browser calls the local `/api/v3/sessions/{id}/stop` route. The SDK sends a bodyless `POST /sessions/{agent_session_id}:stop` to Agora. Use the runtime session ID. A `stopping` result is pending, so retrieve the session to confirm completion.

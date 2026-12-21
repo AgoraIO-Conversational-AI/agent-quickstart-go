@@ -1,4 +1,4 @@
-// Browser helpers for the backend's `/api/v3/*` routes (Agora Conversational AI v3 preview).
+// Browser helpers for the backend's `/api/v3/*` routes (Agora Conversational AI v3).
 
 export type V3List<T> = {
   data?: { count?: number; list?: T[] };
@@ -7,12 +7,12 @@ export type V3List<T> = {
 };
 
 export type SessionStatus =
-  | "IDLE"
-  | "STARTING"
-  | "RUNNING"
-  | "STOPPING"
-  | "STOPPED"
-  | "FAILED";
+  | "idle"
+  | "starting"
+  | "running"
+  | "stopping"
+  | "stopped"
+  | "failed";
 
 export type SessionAnalysis = {
   status?: "pending" | "completed" | "failed" | "skipped";

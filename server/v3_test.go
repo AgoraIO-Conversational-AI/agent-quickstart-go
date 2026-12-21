@@ -14,7 +14,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/AgoraIO/agora-agents-go/v2/core"
+	"github.com/AgoraIO/agora-agents-go/v3/core"
 )
 
 // tokenServices maps AccessToken2 service type to account (RTC = 1, RTM = 2, ConvoAI = 9).
@@ -157,6 +157,13 @@ func TestStartAndStopUseEphemeralSessionAPI(t *testing.T) {
 	if greeting["text"] != defaultGreeting || llm["max_history"] != float64(50) || llm["failure_message"] != "Please wait a moment." {
 		t.Fatal("missing agent greeting or LLM settings")
 	}
+	if params, _ := llm["params"].(map[string]any); params["top_p"] != 0.9 {
+		t.Fatalf("expected top_p 0.9, got %v", llm)
+	}
+	tts, _ := pipeline["tts"].(map[string]any)
+	if params, _ := tts["params"].(map[string]any); params["model"] != "speech-2.6-turbo" {
+		t.Fatalf("expected speech-2.6-turbo, got %v", tts)
+	}
 	detection, _ := pipeline["turn_detection"].(map[string]any)
 	for _, boundary := range []string{"start_of_speech", "end_of_speech"} {
 		config, _ := detection[boundary].(map[string]any)
@@ -194,6 +201,34 @@ func TestStartAndStopUseEphemeralSessionAPI(t *testing.T) {
 		t.Fatal("expected direct stop by session ID without a local handle")
 	}
 }
+
+// The SDK must reach the production host at /v1/projects when no override is set.
+func TestDefaultHostIsProduction(t *testing.T) {
+	t.Setenv("AGORA_AGENTS_V3_BASE_URL", "")
+	var got string
+	original := http.DefaultClient.Transport
+	http.DefaultClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		got = r.Method + " " + r.URL.String()
+		return nil, errors.New("offline")
+	})
+	t.Cleanup(func() { http.DefaultClient.Transport = original })
+	t.Setenv("AGORA_APP_ID", "0123456789abcdef0123456789abcdef")
+	t.Setenv("AGORA_APP_CERTIFICATE", "fedcba9876543210fedcba9876543210")
+	service, err := newAgentService()
+	if err != nil {
+		t.Fatalf("newAgentService returned error: %v", err)
+	}
+	if err := service.stop("sess-1"); err == nil {
+		t.Fatal("expected the failed stop to be reported")
+	}
+	if want := "POST https://agents.api.agora.io/v1/projects/0123456789abcdef0123456789abcdef/sessions/sess-1:stop"; got != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func keys(m map[string]map[string]any) []string {
 	out := make([]string, 0, len(m))

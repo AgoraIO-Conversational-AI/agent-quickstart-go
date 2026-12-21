@@ -183,6 +183,18 @@ func TestAgentServiceStopFallsBackToClient(t *testing.T) {
 	}
 }
 
+func TestAgentServiceStopReportsFailure(t *testing.T) {
+	client := &fakeStopClient{stopErr: errors.New("upstream unavailable")}
+	service := &agentService{
+		stopClient: client,
+		sessions:   map[string]sessionStopper{"agent-4": &fakeSession{stopErr: errors.New("session stale")}},
+	}
+
+	if err := service.stop("agent-4"); err == nil || !strings.Contains(err.Error(), "upstream unavailable") {
+		t.Fatalf("expected the stop failure to be returned, got %v", err)
+	}
+}
+
 func TestAgentServiceStopRequiresAgentID(t *testing.T) {
 	service := &agentService{stopClient: &fakeStopClient{}, sessions: map[string]sessionStopper{}}
 	if err := service.stop(""); err == nil || err.Error() != "agent_id is required and cannot be empty" {

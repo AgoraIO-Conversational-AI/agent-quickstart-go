@@ -198,16 +198,16 @@ func TestV3ContractViolationIsBadGateway(t *testing.T) {
 	}
 }
 
-func TestV3RetrieveSessionOnRegionalOrigin(t *testing.T) {
+func TestV3RetrieveSessionOnProductionOrigin(t *testing.T) {
 	router, _ := stubV3(t, func(r *http.Request) (int, http.Header, string) {
-		if r.Method != "GET" || r.URL.Host != "jp.agents.api.agora.io" || r.URL.Path != "/v1/projects/app/sessions/s1" {
+		if r.Method != "GET" || r.URL.Host != "agents.api.agora.io" || r.URL.Path != "/v1/projects/app/sessions/s1" {
 			t.Fatalf("unexpected session request %s %s", r.Method, r.URL)
 		}
-		return 200, nil, `{"agent_session_id":"s1","status":"stopped","start_ts":1,"stop_ts":2}`
+		return 200, nil, `{"agent_session_id":"s1","status":"STOPPED","start_ts":1,"stop_ts":2}`
 	})
-	t.Setenv("AGORA_AGENTS_V3_BASE_URL", "https://jp.agents.api.agora.io")
+	t.Setenv("AGORA_AGENTS_V3_BASE_URL", "") // blank means the SDK default
 	response := serve(router, http.MethodGet, "/api/v3/sessions/s1", "")
-	if response.Code != 200 || !strings.Contains(response.Body.String(), `"status":"STOPPED"`) {
+	if response.Code != 200 || !strings.Contains(response.Body.String(), `"status":"stopped"`) {
 		t.Fatalf("unexpected session detail %d %s", response.Code, response.Body.String())
 	}
 }

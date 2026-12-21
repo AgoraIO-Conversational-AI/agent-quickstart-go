@@ -11,9 +11,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/AgoraIO/agora-agents-go/v2/core"
-	"github.com/AgoraIO/agora-agents-go/v2/option"
-	v3 "github.com/AgoraIO/agora-agents-go/v2/v3"
+	"github.com/AgoraIO/agora-agents-go/v3/core"
+	"github.com/AgoraIO/agora-agents-go/v3/option"
+	v3 "github.com/AgoraIO/agora-agents-go/v3/platform"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -427,7 +427,7 @@ func callHandler(settings Settings) gin.HandlerFunc {
 		}
 		status := started.Body.Status
 		if status == "" {
-			status = "STARTING"
+			status = "starting"
 		}
 		log.Printf("v3_outbound_call_ok agentId=%s agentSessionId=%s status=%s", agentID, started.Body.AgentSessionID, status)
 		c.JSON(http.StatusOK, gin.H{"ok": true, "agentSessionId": started.Body.AgentSessionID, "status": status})

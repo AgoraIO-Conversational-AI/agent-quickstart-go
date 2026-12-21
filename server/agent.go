@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math/rand"
 	"net/http"
 	"os"
@@ -13,10 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AgoraIO/agora-agents-go/v2/agentkit"
-	"github.com/AgoraIO/agora-agents-go/v2/agentkit/vendors"
-	"github.com/AgoraIO/agora-agents-go/v2/core"
-	"github.com/AgoraIO/agora-agents-go/v2/option"
+	"github.com/AgoraIO/agora-agents-go/v3/agentkit"
+	"github.com/AgoraIO/agora-agents-go/v3/agentkit/vendors"
+	"github.com/AgoraIO/agora-agents-go/v3/core"
 )
 
 const (
@@ -105,9 +105,8 @@ func newAgentService() (*agentService, error) {
 		return nil, errors.New("AGORA_APP_ID and AGORA_APP_CERTIFICATE are required")
 	}
 
-	// The v3 preview session API is only available in option.AreaUS.
+	// Area is optional. The default uses the global host, https://agents.api.agora.io.
 	agoraClient := agentkit.NewAgoraClient(agentkit.AgoraClientOptions{
-		Area:           option.AreaUS,
 		AppID:          appID,
 		AppCertificate: certificate,
 	})
@@ -195,14 +194,14 @@ func (s *agentService) ada() *agentkit.Agent {
 			MaxHistory:     intPtr(50),
 			MaxTokens:      intPtr(1024),
 			Temperature:    float64Ptr(0.7),
-			TopP:           float64Ptr(0.95),
+			TopP:           float64Ptr(0.9),
 		})).
 		WithStt(vendors.NewDeepgramSTT(vendors.DeepgramSTTOptions{
 			Model:    "nova-3",
 			Language: "en",
 		})).
 		WithTts(vendors.NewMiniMaxTTS(vendors.MiniMaxTTSOptions{
-			Model:   "speech_2_6_turbo",
+			Model:   "speech-2.6-turbo",
 			VoiceID: "English_captivating_female1",
 		}))
 }
@@ -268,9 +267,11 @@ func (s *agentService) stop(agentID string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 
-		if err := session.Stop(ctx); err == nil {
+		err := session.Stop(ctx)
+		if err == nil || sessionAlreadyStopped(err) {
 			return nil
 		}
+		log.Printf("stop agent %s: session handle failed, retrying by session ID: %v", agentID, err)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)

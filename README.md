@@ -6,7 +6,14 @@
 
 Build a production-style voice agent with a Next.js web client and a Go backend (Gin + Agora Agent Server SDK). Includes transcript + state updates over RTM and managed STT/LLM/TTS defaults.
 
-> **This is the v2 quickstart.** It uses [Agents SDK v2](https://github.com/AgoraIO/agora-agents-go/tree/release/v2.x) and still receives fixes. For v3, use the [`v3` branch](https://github.com/AgoraIO-Conversational-AI/agent-quickstart-go/tree/v3) until it moves to `main`.
+> **This is the v2 quickstart.** It uses Agents SDK v2 and still receives fixes. For new projects, use v3 from the [`v3` branch](https://github.com/AgoraIO-Conversational-AI/agent-quickstart-go/tree/v3), which moves to `main` when v3 is released.
+>
+> While projects move to v3, `v2` is this repository's default branch. A plain `git clone`, or an Agora CLI command without `--ref`, gets v2. To get v3:
+>
+> ```bash
+> agora quickstart create my-app --template go --ref v3 --project <your-project>
+> git clone --branch v3 https://github.com/AgoraIO-Conversational-AI/agent-quickstart-go.git
+> ```
 
 ## Prerequisites
 

@@ -143,8 +143,15 @@ func TestCallValidationAndSessionStart(t *testing.T) {
 	var sent map[string]any
 	_ = json.Unmarshal([]byte((*requests)[0].Body), &sent)
 	transport := jsonObject(sent["transport"])
-	if len(transport) != 3 || sent["agent_id"] != "a1" || transport["type"] != "telephony" || transport["from"] != "n1" || transport["to"] != "+12025550123" {
+	if len(transport) != 4 || sent["agent_id"] != "a1" || transport["type"] != "telephony" || transport["from"] != "n1" || transport["to"] != "+12025550123" {
 		t.Fatalf("unexpected session start body: %s", (*requests)[0].Body)
+	}
+	if hangUp := jsonObject(jsonObject(transport["call_policy"])["end_call"])["on_user_request"]; hangUp != true {
+		t.Fatalf("the agent should hang up on goodbye by default: %s", (*requests)[0].Body)
+	}
+	serve(router, http.MethodPost, "/api/call", `{"to":"+12025550123","agentId":"a1","phoneNumberId":"n1","hangUpOnGoodbye":false}`)
+	if len(*requests) != 2 || strings.Contains((*requests)[1].Body, `"on_user_request":true`) {
+		t.Fatalf("hangUpOnGoodbye=false was ignored: %#v", *requests)
 	}
 }
 

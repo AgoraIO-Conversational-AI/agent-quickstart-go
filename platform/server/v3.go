@@ -430,6 +430,8 @@ func callHandler(settings Settings) gin.HandlerFunc {
 			To            string `json:"to"`
 			AgentID       string `json:"agentId"`
 			PhoneNumberID string `json:"phoneNumberId"`
+			// Optional; the agent hangs up when the caller says goodbye unless this is false.
+			HangUpOnGoodbye *bool `json:"hangUpOnGoodbye"`
 		}
 		if err := c.ShouldBindJSON(&input); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid JSON body"})
@@ -446,10 +448,14 @@ func callHandler(settings Settings) gin.HandlerFunc {
 			writeV3Error(c, err)
 			return
 		}
+		hangUp := input.HangUpOnGoodbye == nil || *input.HangUpOnGoodbye
 		idleTimeout, maxDuration := 120_000, 300_000
 		started, err := api.Sessions.Start(c.Request.Context(), v3.SessionStartRequest{
-			AgentID:   agentID,
-			Transport: v3.SessionTransport{Type: "telephony", From: numberID, To: to},
+			AgentID: agentID,
+			Transport: v3.SessionTransport{
+				Type: "telephony", From: numberID, To: to,
+				CallPolicy: &v3.CallPolicy{EndCall: &v3.CampaignEndCallPolicy{OnUserRequest: hangUp}},
+			},
 			Lifecycle: &v3.SessionLifecycle{IdleTimeoutMS: &idleTimeout, MaxDurationMS: &maxDuration},
 			Labels:    map[string]string{"source": "quickstart", "agent_id": agentID},
 		}, v3.SessionWriteOptions{IdempotencyKey: uuid.NewString()})

@@ -15,7 +15,7 @@ Build a production-style voice agent with a Next.js web client and a Go backend 
 - **RTC voice agent** is the CLI default. Follow the instructions below using your App ID and App Certificate.
 - **[Platform quickstart](platform/README.md)** manages saved agents, secrets, phone numbers and campaigns. Run `cd platform` and follow its setup using `AGORA_APP_ID` and server-side `AGORA_CUSTOMER_ID` and `AGORA_CUSTOMER_SECRET`. Outbound calls can reach real phone numbers.
 
-Each app has its own dependencies and environment file. Run one at a time to avoid port conflicts. For the previous RTC quickstart, pass `--ref v2` to `agora quickstart create`.
+Each app has its own dependencies and environment file. Run one at a time to avoid port conflicts. For the maintained V2 RTC quickstart, pass `--ref v2` to `agora quickstart create`.
 
 ## Prerequisites
 
@@ -34,10 +34,13 @@ Install the CLI (skip if already installed), scaffold the Go quickstart, install
    agora login
    ```
 
-2. **Scaffold and run** (replace `my-go-demo` with your own project name):
+2. **Scaffold and run**
+
+   Use `--ref main` to get the V3 quickstart. Replace `my-agent-demo` with your Agora project name or ID.
+   If you need a new project, run `agora project create my-agent-demo --feature rtc --feature convoai` after signing in.
 
    ```bash
-   agora init my-go-demo --template go
+   agora quickstart create my-go-demo --template go --ref main --project my-agent-demo
    cd my-go-demo
    make setup
    make dev
@@ -49,13 +52,13 @@ If the agent does not join or transcripts do not appear, run **`agora project do
 
 ### Working from a clone of this repository
 
-Use this path if you already cloned **this** repo:
+Clone `main` for V3. If you already have a clone, check the branch with `git branch --show-current`. Replace `my-agent-demo` with your project name or ID.
 
 ```bash
-git clone https://github.com/AgoraIO-Conversational-AI/agent-quickstart-go.git
+git clone --branch main https://github.com/AgoraIO-Conversational-AI/agent-quickstart-go.git
 cd agent-quickstart-go
 agora login
-agora project use <your-project>
+agora project use my-agent-demo
 make setup
 agora quickstart env write .
 make doctor-local

@@ -63,9 +63,9 @@ If `AGENT_BACKEND_URL` is unset/empty, **no rewrites register** — the client c
 
 `server/agent.go`:
 
-- `agentService` holds the `agentkit.AgoraClient` built with `option.AreaUS` plus app ID / app certificate credentials.
+- `agentService` holds the `agentkit.AgoraClient` built for the `AGORA_AREA` value (parsed in `server/area.go`, `option.AreaUS` when unset) plus app ID / app certificate credentials. An unknown value fails `newAgentService` with the accepted values.
 - `generateConfig(channel, uid)` treats missing, zero, and negative UIDs as "generate a usable UID", then calls `agentkit.GenerateClientToken` (RTC + RTM only, no ConvoAI service) with `ExpiresInHours(1)`.
-- `start(...)` constructs `agentkit.NewAgent(...)` with OpenAI / Deepgram / MiniMax vendors, `WithTurnDetectionConfig`, server-side RTM/error parameters, then `agent.CreateSession(...)` + `session.Start(ctx)`.
+- `start(...)` calls `buildAgent()`, which constructs `agentkit.NewAgent(...)` with OpenAI / Deepgram / MiniMax vendors, `WithTurnDetectionConfig`, server-side RTM/error parameters, then `agent.CreateSession(...)` + `session.Start(ctx)`.
 - `stop(agentId)` ends the session via the SDK.
 
 ## Managed Agent Defaults (server/agent.go)
@@ -76,6 +76,16 @@ If `AGENT_BACKEND_URL` is unset/empty, **no rewrites register** — the client c
 | LLM   | `OpenAI`     | `model: "gpt-4o-mini"`, `MaxHistory: 15`, `MaxTokens: 1024`, `Temperature: 0.7`, `TopP: 0.95` |
 | TTS   | `MiniMaxTTS` | `model: "speech_2_6_turbo"`, `voiceId: "English_captivating_female1"` |
 | VAD   | Agora        | `SpeechThreshold: 0.5`, start mode `vad`, `InterruptDurationMs: 160`, `PrefixPaddingMs: 300`, end mode `vad`, `SilenceDurationMs: 480` |
+
+Set `AGORA_AREA` to your project's Console region (`US` by default; the Agora CLI sets it for you). Some Console regions use different default providers and need your own `LLM_API_KEY` and `TTS_API_KEY`. For those regions `buildAgent()` uses the SDK's regional facade and vendor package with the same agent options:
+
+| Stage | Vendor | Config highlights |
+| ----- | ------ | ----------------- |
+| STT   | `NewFengmingSTT` | Agora-managed, no key |
+| LLM   | `NewAliyun` | `LLM_API_KEY` required; `LLM_URL` default `https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions`, `LLM_MODEL` default `qwen-plus` |
+| TTS   | `NewMiniMaxTTS` (regional vendor package) | `TTS_API_KEY` required; `TTS_MODEL` default `speech-01-turbo`, `TTS_VOICE_ID` default `female-shaonv`, sample rate `16000` |
+
+A missing key fails `newAgentService` and names the variable.
 
 Agent parameters: `DataChannel: "rtm"`, `EnableErrorMessage: true`, `EnableMetrics: true`. Advanced features: `EnableRtm: true`, `EnableTools: true`. Session options: `IdleTimeout: 30`, `ExpiresIn: ExpiresInHours(1)`, `EnableStringUID: false`.
 

@@ -6,13 +6,13 @@
 
 Build a production-style voice agent with a Next.js web client and a Go backend (Gin + Agora Agent Server SDK). Includes transcript + state updates over RTM and managed STT/LLM/TTS defaults.
 
-> **This is the v2 quickstart.** It uses Agents SDK v2 and still receives fixes. For new projects, use v3 from the [`v3` branch](https://github.com/AgoraIO-Conversational-AI/agent-quickstart-go/tree/v3), which moves to `main` when v3 is released.
+> **This is the v2 quickstart.** It uses Agents SDK v2 and still receives fixes. For new projects, use v3 on [`main`](https://github.com/AgoraIO-Conversational-AI/agent-quickstart-go/tree/main).
 >
 > While projects move to v3, `v2` is this repository's default branch. A plain `git clone`, or an Agora CLI command without `--ref`, gets v2. To get v3:
 >
 > ```bash
-> agora quickstart create my-app --template go --ref v3 --project <your-project>
-> git clone --branch v3 https://github.com/AgoraIO-Conversational-AI/agent-quickstart-go.git
+> agora quickstart create my-app --template go --ref main --project <your-project>
+> git clone --branch main https://github.com/AgoraIO-Conversational-AI/agent-quickstart-go.git
 > ```
 
 ## Prerequisites
@@ -103,7 +103,12 @@ Primary backend env file: [`server/.env.example`](server/.env.example).
 | `AGORA_APP_ID` | ✅ | — | Agora Console -> Project -> App ID |
 | `AGORA_APP_CERTIFICATE` | ✅ | — | Agora Console -> Project -> App Certificate (server only) |
 | `PORT` |  | `8000` | Gin backend port |
+| `AGORA_AREA` |  | `US` | Your project's Console region. The Agora CLI sets it for you |
+| `LLM_API_KEY`, `TTS_API_KEY` | Some regions | — | Your own provider keys, needed in Console regions that use different default providers |
+| `LLM_URL`, `LLM_MODEL`, `TTS_MODEL`, `TTS_VOICE_ID` |  | Provider defaults | Optional overrides for those providers |
 | `AGENT_BACKEND_URL` (local proxy mode) | ✅ (local proxy mode) | `http://localhost:8000` | Used by frontend scripts in local Go-backed mode |
+
+Set `AGORA_AREA` to your project's Console region (`US` by default; the Agora CLI sets it for you). Some Console regions use different default providers and need your own `LLM_API_KEY` and `TTS_API_KEY`. The backend reports a missing key at startup.
 
 > **Runtime modes** — local mode proxies Next `/api/*` routes to Gin (`AGENT_BACKEND_URL=http://localhost:8000`). Deployment uses the same rewrite contract pointed at a reachable Go backend.
 

@@ -61,6 +61,7 @@ Required env vars:
 Optional:
 
 - `PORT`
+- `AGORA_AREA`: your project's Console region (`US` by default; the Agora CLI sets it for you). Some Console regions use different default providers and need your own `LLM_API_KEY` and `TTS_API_KEY`. `LLM_URL`, `LLM_MODEL`, `TTS_MODEL` and `TTS_VOICE_ID` override those providers' defaults.
 
 Example:
 

@@ -58,11 +58,12 @@ server/                   # Go (Gin) backend
   go.mod                  # module agent-quickstart-go/server, go 1.23.0
   go.sum
   main.go                 # newRouter(), CORS, env loading, route registration
-  agent.go                # agentService, generateConfig, start, stop, helpers
+  agent.go                # agentService, generateConfig, start, buildAgent, stop, helpers
+  area.go                 # AGORA_AREA parsing and regional provider settings
   main_test.go            # Go unit tests covering routes + agentService
   cmd/fake-server/
     main.go               # Fake /get_config/startAgent/stopAgent for smoke tests
-  .env.example            # AGORA_APP_ID, AGORA_APP_CERTIFICATE, PORT
+  .env.example            # AGORA_APP_ID, AGORA_APP_CERTIFICATE, PORT, AGORA_AREA, provider keys
   README.md
 ```
 
@@ -81,6 +82,7 @@ server/                   # Go (Gin) backend
 | `client/scripts/verify-local-go.ts`                 | Builds `cmd/fake-server` binary, runs full local Go path.                |
 | `server/main.go`                                    | Router, env load, handlers, validation error mapping.                    |
 | `server/agent.go`                                   | `agentService` (real SDK calls), config + lifecycle.                     |
+| `server/area.go`                                    | `AGORA_AREA` parsing and the provider keys some Console regions need.    |
 | `server/cmd/fake-server/main.go`                    | In-process stand-in for the real backend during verification.            |
 | `server/main_test.go`                               | `go test ./...` coverage for routes + helpers.                           |
 

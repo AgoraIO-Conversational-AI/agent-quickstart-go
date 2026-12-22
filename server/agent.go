@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/AgoraIO/agora-agents-go/v2/agentkit"
+	"github.com/AgoraIO/agora-agents-go/v2/agentkit/cn"
+	cnvendors "github.com/AgoraIO/agora-agents-go/v2/agentkit/cn/vendors"
 	"github.com/AgoraIO/agora-agents-go/v2/agentkit/vendors"
 	"github.com/AgoraIO/agora-agents-go/v2/option"
 )
@@ -30,6 +32,8 @@ type agentService struct {
 	appID         string
 	certificate   string
 	greeting      string
+	area          option.Area
+	regional      *regionalProviders
 	sessionClient *agentkit.AgoraClient
 	stopClient    agentStopper
 
@@ -43,6 +47,11 @@ type agentStopper interface {
 
 type sessionStopper interface {
 	Stop(ctx context.Context) error
+}
+
+// sessionCreator is satisfied by both the global agentkit.Agent and cn.Agent.
+type sessionCreator interface {
+	CreateSession(opts agentkit.CreateSessionOptions) *agentkit.AgentSession
 }
 
 type configData struct {
@@ -66,16 +75,37 @@ func newAgentService() (*agentService, error) {
 		return nil, errors.New("AGORA_APP_ID and AGORA_APP_CERTIFICATE are required")
 	}
 
-	agoraClient := agentkit.NewAgoraClient(agentkit.AgoraClientOptions{
-		Area:           option.AreaUS,
-		AppID:          appID,
-		AppCertificate: certificate,
-	})
+	area, err := parseArea(os.Getenv("AGORA_AREA"))
+	if err != nil {
+		return nil, err
+	}
+
+	var regional *regionalProviders
+	var agoraClient *agentkit.AgoraClient
+	if area == option.AreaCN {
+		// Some Console regions use their own provider catalog and the cn facade.
+		regional, err = loadRegionalProviders()
+		if err != nil {
+			return nil, err
+		}
+		agoraClient = cn.NewAgoraClient(cn.ClientOptions{
+			AppID:          appID,
+			AppCertificate: certificate,
+		})
+	} else {
+		agoraClient = agentkit.NewAgoraClient(agentkit.AgoraClientOptions{
+			Area:           area,
+			AppID:          appID,
+			AppCertificate: certificate,
+		})
+	}
 
 	return &agentService{
 		appID:         appID,
 		certificate:   certificate,
 		greeting:      defaultGreeting,
+		area:          area,
+		regional:      regional,
 		sessionClient: agoraClient,
 		stopClient:    agoraClient,
 		sessions:      make(map[string]sessionStopper),
@@ -138,21 +168,54 @@ func (s *agentService) start(channelName string, agentUID, userUID int) (*startA
 		return nil, fmt.Errorf("resolve session expiry: %w", err)
 	}
 
+	enableStringUID := false
+	idleTimeout := 30
+
+	agent := s.buildAgent()
+
+	session := agent.CreateSession(agentkit.CreateSessionOptions{
+		Channel:         channelName,
+		AgentUID:        strconv.Itoa(agentUID),
+		RemoteUIDs:      []string{strconv.Itoa(userUID)},
+		EnableStringUID: &enableStringUID,
+		IdleTimeout:     &idleTimeout,
+		ExpiresIn:       expiresIn,
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	agentID, err := session.Start(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("start agent: %w", err)
+	}
+
+	s.mu.Lock()
+	s.sessions[agentID] = session
+	s.mu.Unlock()
+
+	return &startAgentResult{
+		AgentID:     agentID,
+		ChannelName: channelName,
+		Status:      "started",
+	}, nil
+}
+
+// buildAgent returns the agent for the configured AGORA_AREA. Every area
+// shares the same agent options; only the provider chain differs.
+func (s *agentService) buildAgent() sessionCreator {
 	enableRTM := true
 	enableTools := true
 	enableErrorMessage := true
 	enableMetrics := true
 	dataChannel := agentkit.ParametersDataChannel("rtm")
-	enableStringUID := false
-	idleTimeout := 30
 	speechThreshold := 0.5
 	endOfSpeechMode := agentkit.EndOfSpeechMode("vad")
 	interruptDurationMs := 160
 	prefixPaddingMs := 300
 	silenceDurationMs := 480
 
-	agent := agentkit.NewAgent(
-		s.sessionClient,
+	opts := []agentkit.AgentOption{
 		agentkit.WithInstructions(adaPrompt),
 		agentkit.WithGreeting(s.greeting),
 		agentkit.WithFailureMessage("Please wait a moment."),
@@ -186,7 +249,31 @@ func (s *agentService) start(channelName string, agentUID, userUID int) (*startA
 		}),
 		// web client → ultra-low-latency chorus profile
 		agentkit.WithAudioScenario(agentkit.ParametersAudioScenario("chorus")),
-	).
+	}
+
+	if s.area == option.AreaCN {
+		return cn.NewAgent(s.sessionClient, opts...).
+			WithLlm(cnvendors.NewAliyun(cnvendors.AliyunOptions{
+				APIKey:          s.regional.llmAPIKey,
+				BaseURL:         s.regional.llmURL,
+				Model:           s.regional.llmModel,
+				GreetingMessage: s.greeting,
+				FailureMessage:  "Please wait a moment.",
+				MaxHistory:      intPtr(15),
+				MaxTokens:       intPtr(1024),
+				Temperature:     float64Ptr(0.7),
+				TopP:            float64Ptr(0.95),
+			})).
+			WithStt(cnvendors.NewFengmingSTT()).
+			WithTts(cnvendors.NewMiniMaxTTS(cnvendors.MiniMaxTTSOptions{
+				Key:          s.regional.ttsAPIKey,
+				Model:        s.regional.ttsModel,
+				VoiceSetting: &cnvendors.MiniMaxVoiceSetting{VoiceID: s.regional.ttsVoiceID},
+				AudioSetting: &cnvendors.MiniMaxAudioSetting{SampleRate: regionalTTSSampleRate},
+			}))
+	}
+
+	return agentkit.NewAgent(s.sessionClient, opts...).
 		WithLlm(vendors.NewOpenAI(vendors.OpenAIOptions{
 			Model:           "gpt-4o-mini",
 			GreetingMessage: s.greeting,
@@ -204,33 +291,6 @@ func (s *agentService) start(channelName string, agentUID, userUID int) (*startA
 			Model:   "speech_2_6_turbo",
 			VoiceID: "English_captivating_female1",
 		}))
-
-	session := agent.CreateSession(agentkit.CreateSessionOptions{
-		Channel:         channelName,
-		AgentUID:        strconv.Itoa(agentUID),
-		RemoteUIDs:      []string{strconv.Itoa(userUID)},
-		EnableStringUID: &enableStringUID,
-		IdleTimeout:     &idleTimeout,
-		ExpiresIn:       expiresIn,
-	})
-
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	agentID, err := session.Start(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("start agent: %w", err)
-	}
-
-	s.mu.Lock()
-	s.sessions[agentID] = session
-	s.mu.Unlock()
-
-	return &startAgentResult{
-		AgentID:     agentID,
-		ChannelName: channelName,
-		Status:      "started",
-	}, nil
 }
 
 func (s *agentService) stop(agentID string) error {

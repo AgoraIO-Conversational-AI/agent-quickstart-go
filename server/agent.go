@@ -2,18 +2,21 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math/rand"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/AgoraIO/agora-agents-go/v2/agentkit"
-	"github.com/AgoraIO/agora-agents-go/v2/agentkit/vendors"
-	"github.com/AgoraIO/agora-agents-go/v2/option"
+	"github.com/AgoraIO/agora-agents-go/v3/agentkit"
+	"github.com/AgoraIO/agora-agents-go/v3/agentkit/vendors"
+	"github.com/AgoraIO/agora-agents-go/v3/core"
 )
 
 const (
@@ -24,6 +27,19 @@ Agora is a real-time communications company. The product you represent is the Ag
 If you do not know a specific fact about Agora, say so plainly and suggest checking docs.agora.io. Keep most replies to one or two sentences unless the user explicitly asks for more detail.
 `
 	defaultGreeting = "Hi there! I'm Ada, your virtual assistant from Agora. How can I help?"
+
+	// Limits of the v3 API for RTC sessions.
+	maxChannelBytes = 64
+	maxRTCUID       = 2147483647
+)
+
+// Messages for values over the limits. main.go returns them with status 400.
+const (
+	errChannelTooLong     = "channel must be at most 64 bytes"
+	errUIDTooLarge        = "uid must be at most 2147483647"
+	errChannelNameTooLong = "channel_name must be at most 64 bytes"
+	errAgentUIDTooLarge   = "agent_uid must be at most 2147483647"
+	errUserUIDTooLarge    = "user_uid must be at most 2147483647"
 )
 
 type agentService struct {
@@ -37,8 +53,44 @@ type agentService struct {
 	sessions map[string]sessionStopper
 }
 
+// agentStopper stops a session by ID when this process no longer holds its handle.
 type agentStopper interface {
-	StopAgent(ctx context.Context, agentID string) error
+	Stop(ctx context.Context, sessionID string) error
+}
+
+// v3SessionStopper stops sessions through the Platform session API.
+type v3SessionStopper struct {
+	client *agentkit.AgoraClient
+}
+
+func (s v3SessionStopper) Stop(ctx context.Context, sessionID string) error {
+	_, err := s.client.Sessions.Stop(ctx, sessionID)
+	if sessionAlreadyStopped(err) {
+		return nil
+	}
+	return err
+}
+
+// sessionAlreadyStopped reports 404 TaskNotFound, or 409 TaskNotRunning / TaskConflict:
+// the session is gone or already stopping, so a stop request has nothing left to do.
+func sessionAlreadyStopped(err error) bool {
+	var apiErr *core.APIError
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+	if apiErr.StatusCode == http.StatusNotFound {
+		return true
+	}
+	if apiErr.StatusCode != http.StatusConflict || apiErr.Unwrap() == nil {
+		return false
+	}
+	var payload struct {
+		Reason string `json:"reason"`
+	}
+	if json.Unmarshal([]byte(apiErr.Unwrap().Error()), &payload) != nil {
+		return false
+	}
+	return payload.Reason == "TaskNotRunning" || payload.Reason == "TaskConflict"
 }
 
 type sessionStopper interface {
@@ -66,8 +118,8 @@ func newAgentService() (*agentService, error) {
 		return nil, errors.New("AGORA_APP_ID and AGORA_APP_CERTIFICATE are required")
 	}
 
+	// Area is optional. The default uses the global host, https://agents.api.agora.io.
 	agoraClient := agentkit.NewAgoraClient(agentkit.AgoraClientOptions{
-		Area:           option.AreaUS,
 		AppID:          appID,
 		AppCertificate: certificate,
 	})
@@ -77,12 +129,15 @@ func newAgentService() (*agentService, error) {
 		certificate:   certificate,
 		greeting:      defaultGreeting,
 		sessionClient: agoraClient,
-		stopClient:    agoraClient,
+		stopClient:    v3SessionStopper{client: agoraClient},
 		sessions:      make(map[string]sessionStopper),
 	}, nil
 }
 
 func (s *agentService) generateConfig(channel string, uid int) (*configData, error) {
+	if uid > maxRTCUID {
+		return nil, errors.New(errUIDTooLarge)
+	}
 	userUID := uid
 	if userUID <= 0 {
 		userUID = randomInt(1000, 9999999)
@@ -92,6 +147,9 @@ func (s *agentService) generateConfig(channel string, uid int) (*configData, err
 	if channelName == "" {
 		channelName = generateChannelName()
 	}
+	if len(channelName) > maxChannelBytes {
+		return nil, errors.New(errChannelTooLong)
+	}
 
 	agentUID := randomInt(10000000, 99999999)
 	expiry, err := agentkit.ExpiresInHours(1)
@@ -99,11 +157,13 @@ func (s *agentService) generateConfig(channel string, uid int) (*configData, err
 		return nil, fmt.Errorf("resolve token expiry: %w", err)
 	}
 
-	token, err := agentkit.GenerateConvoAIToken(agentkit.GenerateConvoAITokenOptions{
+	// RTC + RTM only: the client joins the channel and reads agent events over RTM,
+	// but this token cannot call the Conversational AI REST API.
+	token, err := agentkit.GenerateClientToken(agentkit.GenerateClientTokenOptions{
 		AppID:          s.appID,
 		AppCertificate: s.certificate,
 		ChannelName:    channelName,
-		UID:            userUID,
+		UID:            strconv.Itoa(userUID),
 		TokenExpire:    expiry,
 	})
 	if err != nil {
@@ -119,6 +179,52 @@ func (s *agentService) generateConfig(channel string, uid int) (*configData, err
 	}, nil
 }
 
+// Optional saved-agent example, outside the request handler.
+// Provision once and store saved.ID in your application configuration.
+//
+//	saved, err := s.ada().Save(ctx, agentkit.SaveOptions{Name: "Ada"})
+//
+// On server startup, load the stored ID and reuse the handle.
+//
+//	agent, err := agentkit.GetSavedAgent(ctx, s.sessionClient, storedID)
+//
+// Check both errors. For each call use agent.CreateSession(opts).
+func (s *agentService) ada() *agentkit.Agent {
+	return agentkit.NewAgent(
+		s.sessionClient,
+		agentkit.WithInstructions(adaPrompt),
+		agentkit.WithGreeting(s.greeting),
+		agentkit.WithTurnDetectionConfig(&agentkit.TurnDetectionConfig{
+			SpeechThreshold: float64Ptr(0.5),
+			StartOfSpeech: &agentkit.StartOfSpeechConfig{
+				Type:                "vad",
+				InterruptDurationMs: intPtr(160),
+				PrefixPaddingMs:     intPtr(300),
+			},
+			EndOfSpeech: &agentkit.EndOfSpeechConfig{
+				Type:              "vad",
+				SilenceDurationMs: intPtr(480),
+			},
+		}),
+	).
+		WithLlm(vendors.NewOpenAI(vendors.OpenAIOptions{
+			Model:          "gpt-4o-mini",
+			FailureMessage: "Please wait a moment.",
+			MaxHistory:     intPtr(50),
+			MaxTokens:      intPtr(1024),
+			Temperature:    float64Ptr(0.7),
+			TopP:           float64Ptr(0.9),
+		})).
+		WithStt(vendors.NewDeepgramSTT(vendors.DeepgramSTTOptions{
+			Model:    "nova-3",
+			Language: "en",
+		})).
+		WithTts(vendors.NewMiniMaxTTS(vendors.MiniMaxTTSOptions{
+			Model:   "speech-2.6-turbo",
+			VoiceID: "English_captivating_female1",
+		}))
+}
+
 func (s *agentService) start(channelName string, agentUID, userUID int) (*startAgentResult, error) {
 	channelName = strings.TrimSpace(channelName)
 	if channelName == "" {
@@ -130,91 +236,32 @@ func (s *agentService) start(channelName string, agentUID, userUID int) (*startA
 	if userUID <= 0 {
 		return nil, errors.New("user_uid is required and cannot be empty")
 	}
-
-	expiresIn, err := agentkit.ExpiresInHours(1)
-	if err != nil {
-		return nil, fmt.Errorf("resolve session expiry: %w", err)
+	if len(channelName) > maxChannelBytes {
+		return nil, errors.New(errChannelNameTooLong)
+	}
+	if agentUID > maxRTCUID {
+		return nil, errors.New(errAgentUIDTooLarge)
+	}
+	if userUID > maxRTCUID {
+		return nil, errors.New(errUserUIDTooLarge)
 	}
 
-	enableRTM := true
-	enableTools := true
-	enableErrorMessage := true
-	enableMetrics := true
-	dataChannel := agentkit.ParametersDataChannel("rtm")
-	enableStringUID := false
 	idleTimeout := 30
-	speechThreshold := 0.5
-	endOfSpeechMode := agentkit.EndOfSpeechMode("vad")
-	interruptDurationMs := 160
-	prefixPaddingMs := 300
-	silenceDurationMs := 480
-
-	agent := agentkit.NewAgent(
-		s.sessionClient,
-		agentkit.WithInstructions(adaPrompt),
-		agentkit.WithGreeting(s.greeting),
-		agentkit.WithFailureMessage("Please wait a moment."),
-		agentkit.WithMaxHistory(50),
-		agentkit.WithTurnDetectionConfig(&agentkit.TurnDetectionConfig{
-			Config: &agentkit.TurnDetectionNestedConfig{
-				SpeechThreshold: &speechThreshold,
-				StartOfSpeech: &agentkit.StartOfSpeechConfig{
-					Mode: agentkit.StartOfSpeechMode("vad"),
-					VadConfig: &agentkit.StartOfSpeechVadConfig{
-						InterruptDurationMs: &interruptDurationMs,
-						PrefixPaddingMs:     &prefixPaddingMs,
-					},
-				},
-				EndOfSpeech: &agentkit.EndOfSpeechConfig{
-					Mode: &endOfSpeechMode,
-					VadConfig: &agentkit.EndOfSpeechVadConfig{
-						SilenceDurationMs: &silenceDurationMs,
-					},
-				},
-			},
-		}),
-		agentkit.WithAdvancedFeatures(&agentkit.AdvancedFeatures{
-			EnableRtm:   &enableRTM,
-			EnableTools: &enableTools,
-		}),
-		agentkit.WithParameters(&agentkit.SessionParams{
-			DataChannel:        &dataChannel,
-			EnableErrorMessage: &enableErrorMessage,
-			EnableMetrics:      &enableMetrics,
-		}),
-		// web client → ultra-low-latency chorus profile
-		agentkit.WithAudioScenario(agentkit.ParametersAudioScenario("chorus")),
-	).
-		WithLlm(vendors.NewOpenAI(vendors.OpenAIOptions{
-			Model:           "gpt-4o-mini",
-			GreetingMessage: s.greeting,
-			FailureMessage:  "Please wait a moment.",
-			MaxHistory:      intPtr(15),
-			MaxTokens:       intPtr(1024),
-			Temperature:     float64Ptr(0.7),
-			TopP:            float64Ptr(0.95),
-		})).
-		WithStt(vendors.NewDeepgramSTT(vendors.DeepgramSTTOptions{
-			Model:    "nova-3",
-			Language: "en",
-		})).
-		WithTts(vendors.NewMiniMaxTTS(vendors.MiniMaxTTSOptions{
-			Model:   "speech_2_6_turbo",
-			VoiceID: "English_captivating_female1",
-		}))
-
-	session := agent.CreateSession(agentkit.CreateSessionOptions{
-		Channel:         channelName,
-		AgentUID:        strconv.Itoa(agentUID),
-		RemoteUIDs:      []string{strconv.Itoa(userUID)},
-		EnableStringUID: &enableStringUID,
-		IdleTimeout:     &idleTimeout,
-		ExpiresIn:       expiresIn,
+	maxDuration := 3600 // hard stop after one hour (seconds)
+	// An ephemeral session runs this configuration once without saving it.
+	session := s.ada().CreateSession(agentkit.CreateSessionOptions{
+		Channel:       channelName,
+		AgentUID:      strconv.Itoa(agentUID),
+		RemoteUIDs:    []string{strconv.Itoa(userUID)},
+		IdleTimeout:   &idleTimeout,
+		MaxDuration:   &maxDuration,
+		AudioScenario: "chorus", // web client → ultra-low-latency chorus profile
 	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
+	// Start returns the session ID, which /stopAgent needs.
 	agentID, err := session.Start(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("start agent: %w", err)
@@ -248,15 +295,17 @@ func (s *agentService) stop(agentID string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 
-		if err := session.Stop(ctx); err == nil {
+		err := session.Stop(ctx)
+		if err == nil || sessionAlreadyStopped(err) {
 			return nil
 		}
+		log.Printf("stop agent %s: session handle failed, retrying by session ID: %v", agentID, err)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	if err := s.stopClient.StopAgent(ctx, agentID); err != nil {
+	if err := s.stopClient.Stop(ctx, agentID); err != nil {
 		return fmt.Errorf("stop agent: %w", err)
 	}
 

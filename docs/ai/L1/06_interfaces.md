@@ -18,6 +18,8 @@ All routes go through `cors.New(...)` with `AllowAllOrigins: true` and methods `
 
 Error responses use `{ "detail": "..." }`, not the success envelope.
 
+The v3 API limits channel names to 64 bytes and integer UIDs to `2147483647`. `/get_config` and `/startAgent` return `400` for anything larger.
+
 ## Next.js Rewrites
 
 `client/next.config.ts` registers these only when `AGENT_BACKEND_URL` is set:
@@ -48,14 +50,14 @@ Error responses use `{ "detail": "..." }`, not the success envelope.
 ```json
 {
   "app_id": "string",
-  "token": "string",                // built by agentkit.GenerateConvoAIToken
+  "token": "string",                // built by agentkit.GenerateClientToken (RTC + RTM only)
   "uid": "string",                  // serialized number
   "channel_name": "string",
   "agent_uid": "string"
 }
 ```
 
-Token expiry is `agentkit.ExpiresInHours(1)`. The same token grants RTC and RTM privileges.
+Token expiry is `agentkit.ExpiresInHours(1)`. The same token grants RTC and RTM privileges and nothing else: it carries no ConvoAI service, so it cannot call the Conversational AI REST API. Tokens returned to clients must stay RTC + RTM only; ConvoAI-service tokens stay server-side (the SDK mints the agent's own token when it starts the session).
 
 ## Managed Agent Payload
 
@@ -63,35 +65,31 @@ The Go server does not POST a hand-written JSON payload to Agora — it uses the
 
 ```go
 agent := agentkit.NewAgent(
-    /* prompt, VAD, greeting, maxHistory via WithName/WithInstructions/etc. */
-    agentkit.WithAdvancedFeatures(&agentkit.AdvancedFeatures{
-        EnableRtm:   &enableRTM,
-        EnableTools: &enableTools,
-    }),
-    agentkit.WithParameters(&agentkit.SessionParams{
-        DataChannel:        &dataChannel,        // "rtm"
-        EnableErrorMessage: &enableErrorMessage, // true
-        EnableMetrics:      &enableMetrics,      // true
-    }),
+    s.sessionClient,
+    /* prompt, VAD, greeting, maxHistory via WithInstructions/WithGreeting/etc. */
+    // No RTM / data-channel / metrics / error switches: v3 rejects them.
 ).
     WithLlm(vendors.NewOpenAI(...)).
     WithStt(vendors.NewDeepgramSTT(...)).
     WithTts(vendors.NewMiniMaxTTS(...))
 
-session := agent.CreateSession(s.sessionClient, agentkit.CreateSessionOptions{
-    Channel:         channelName,
-    AgentUID:        strconv.Itoa(agentUID),
-    RemoteUIDs:      []string{strconv.Itoa(userUID)},
-    EnableStringUID: &enableStringUID,
-    IdleTimeout:     &idleTimeout,
-    ExpiresIn:       expiresIn,
+// v3 Platform API, unsaved config.
+session := agent.CreateSession(agentkit.CreateSessionOptions{
+    Channel:       channelName,
+    AgentUID:      strconv.Itoa(agentUID),
+    RemoteUIDs:    []string{strconv.Itoa(userUID)},
+    IdleTimeout:   &idleTimeout,  // 30
+    MaxDuration:   &maxDuration,  // 3600
+    AudioScenario: "chorus",
 })
-agentID, err := session.Start(ctx)
+agentID, err := session.Start(ctx) // session ID, returned as agent_id
 ```
+
+`agent_id` on the wire is the v3 session ID; the response shape is unchanged. `/stopAgent` stops it through the in-memory session or `client.Sessions.Stop`.
 
 ## RTM Event Shapes (Client-Side)
 
-`AgoraVoiceAI` emits the same toolkit events as the Next.js quickstart:
+`AgoraVoiceAI` emits the same toolkit events as the Next.js quickstart. RTM is the only data channel on v3 sessions (always on, server-selected); transcripts and agent state arrive over it. v3 sessions do not deliver agent metrics or error events, so `AGENT_METRICS` and `MESSAGE_ERROR` are not expected even though the client still listens for them:
 
 - `TRANSCRIPT_UPDATED` — `{ uid, text, status, timestamp }[]`
 - `AGENT_STATE_CHANGED` — `AgentState`

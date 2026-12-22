@@ -1,6 +1,8 @@
 # Agora Agent Service
 
-Gin-based Agora Conversational AI backend using the official Go SDK: `github.com/AgoraIO/agora-agents-go/v2`.
+Gin-based Agora Conversational AI backend using the official Go SDK: `github.com/AgoraIO/agora-agents-go/v3`.
+
+> **SDK 3.0.0.** `go.mod` requires `github.com/AgoraIO/agora-agents-go/v3` `v3.0.0`. The region is optional and defaults to global.
 
 ## Quick Start
 
@@ -99,7 +101,13 @@ agora quickstart env write .
 - `POST /startAgent`
 - `POST /stopAgent`
 
-`/get_config` returns a one-hour combined RTC + RTM token. The backend uses the same managed provider chain as the web deployment path: Deepgram `nova-3`, OpenAI `gpt-4o-mini`, and MiniMax `speech_2_6_turbo`.
+`/get_config` returns a one-hour combined RTC + RTM token minted with `agentkit.GenerateClientToken`. It carries no ConvoAI service, so it cannot call the Conversational AI REST API; ConvoAI-service tokens stay server-side.
+
+The v3 API limits channel names to 64 bytes and integer UIDs to `2147483647`. `/get_config` and `/startAgent` return `400` for anything larger.
+
+`/startAgent` starts an ephemeral v3 session (`agent.CreateSession`: unsaved config, `IdleTimeout` 30 s, `MaxDuration` 3600 s, `AudioScenario` `"chorus"`) and returns the session ID as `agent_id`. `/stopAgent` stops the in-memory session, or falls back to `client.Sessions.Stop`; 404 and 409 `TaskNotRunning` / `TaskConflict` count as already stopped. RTM is the only data channel on v3 sessions; agent metrics and error events are not delivered.
+
+The backend uses the same managed provider chain as the web deployment path: Deepgram `nova-3`, OpenAI `gpt-4o-mini`, and MiniMax `speech-2.6-turbo`.
 
 Manual checks:
 
@@ -121,6 +129,8 @@ go test ./...
 go build -o ./bin/agent-quickstart-go .
 make verify-backend
 ```
+
+`go test ./...` includes `v3_test.go`, which checks that the client token carries only RTC + RTM and runs real start/stop calls against a local Platform API stub (via `AGORA_AGENTS_V3_BASE_URL`), so it needs no network access or real credentials.
 
 From the repo root, the real local smoke check is:
 

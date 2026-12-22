@@ -8,58 +8,40 @@ All managed agent configuration is in `server/agent.go`. The browser sends `{ ch
 
 ## The Agent Builder Chain
 
-`agentkit.NewAgent` takes functional options — not method chaining. `AdvancedFeatures` and `Parameters` (including `DataChannel`, `EnableErrorMessage`, `EnableRtm`, `EnableTools`) are options on the agent, not on the session.
+`agentkit.NewAgent` takes the `AgoraClient` first, then functional options; vendors are attached with `WithLlm` / `WithStt` / `WithTts`. There are no RTM, data-channel, metrics, or error-message switches: the v3 session API rejects them, and RTM is always the data channel (server-selected).
 
 ```go
 agent := agentkit.NewAgent(
-    agentkit.WithName(fmt.Sprintf("agent_%s_%d_%d", channelName, agentUID, time.Now().Unix())),
+    s.sessionClient,
     agentkit.WithInstructions(adaPrompt),
     agentkit.WithGreeting(s.greeting),
-    agentkit.WithFailureMessage("Please wait a moment."),
-    agentkit.WithMaxHistory(50),
     agentkit.WithTurnDetectionConfig(&agentkit.TurnDetectionConfig{
-        Config: &agentkit.TurnDetectionNestedConfig{
-            SpeechThreshold: float64Ptr(0.5),
-            StartOfSpeech: &agentkit.StartOfSpeechConfig{
-                Mode: agentkit.StartOfSpeechMode("vad"),
-                VadConfig: &agentkit.StartOfSpeechVadConfig{
-                    InterruptDurationMs: intPtr(160),
-                    PrefixPaddingMs:     intPtr(300),
-                },
-            },
-            EndOfSpeech: &agentkit.EndOfSpeechConfig{
-                Mode: &endOfSpeechMode,   // agentkit.EndOfSpeechMode("vad")
-                VadConfig: &agentkit.EndOfSpeechVadConfig{
-                    SilenceDurationMs: intPtr(480),
-                },
-            },
+        SpeechThreshold: float64Ptr(0.5),
+        StartOfSpeech: &agentkit.StartOfSpeechConfig{
+            Type:                "vad",
+            InterruptDurationMs: intPtr(160),
+            PrefixPaddingMs:     intPtr(300),
         },
-    }),
-    agentkit.WithAdvancedFeatures(&agentkit.AdvancedFeatures{
-        EnableRtm:   &enableRTM,    // true
-        EnableTools: &enableTools,  // true
-    }),
-    agentkit.WithParameters(&agentkit.SessionParams{
-        DataChannel:        &dataChannel,        // "rtm"
-        EnableErrorMessage: &enableErrorMessage, // true
-        EnableMetrics:      &enableMetrics,      // true
+        EndOfSpeech: &agentkit.EndOfSpeechConfig{
+            Type:              "vad",
+            SilenceDurationMs: intPtr(480),
+        },
     }),
 ).
     WithLlm(vendors.NewOpenAI(vendors.OpenAIOptions{
-        Model:           "gpt-4o-mini",
-        GreetingMessage: s.greeting,
-        FailureMessage:  "Please wait a moment.",
-        MaxHistory:      intPtr(15),
-        MaxTokens:       intPtr(1024),
-        Temperature:     float64Ptr(0.7),
-        TopP:            float64Ptr(0.95),
+        Model:          "gpt-4o-mini",
+        FailureMessage: "Please wait a moment.",
+        MaxHistory:     intPtr(50),
+        MaxTokens:      intPtr(1024),
+        Temperature:    float64Ptr(0.7),
+        TopP:           float64Ptr(0.9),
     })).
     WithStt(vendors.NewDeepgramSTT(vendors.DeepgramSTTOptions{
         Model:    "nova-3",
         Language: "en",
     })).
     WithTts(vendors.NewMiniMaxTTS(vendors.MiniMaxTTSOptions{
-        Model:   "speech_2_6_turbo",
+        Model:   "speech-2.6-turbo",
         VoiceID: "English_captivating_female1",
     }))
 ```
@@ -68,31 +50,31 @@ The exact field names match `agora-agents-go`. If you bump the SDK, re-check fie
 
 ## Session Options
 
-`CreateSession` takes the `AgoraClient` as its first argument, then the session options struct. `session.Start(ctx)` is called separately and returns the `agentID`.
+`agent.CreateSession` starts the configuration once through the v3 Platform session API without saving it. The region is optional and defaults to global. `session.Start(ctx)` is called separately and returns the **session ID**, which the backend still returns as `agent_id`.
 
 ```go
-session := agent.CreateSession(s.sessionClient, agentkit.CreateSessionOptions{
-    Channel:         channelName,
-    AgentUID:        strconv.Itoa(agentUID),
-    RemoteUIDs:      []string{strconv.Itoa(userUID)},
-    EnableStringUID: &enableStringUID,  // false
-    IdleTimeout:     &idleTimeout,      // 30
-    ExpiresIn:       expiresIn,
+session := agent.CreateSession(agentkit.CreateSessionOptions{
+    Channel:       channelName,
+    AgentUID:      strconv.Itoa(agentUID),
+    RemoteUIDs:    []string{strconv.Itoa(userUID)},
+    IdleTimeout:   &idleTimeout,   // 30
+    MaxDuration:   &maxDuration,   // 3600
+    AudioScenario: "chorus",
 })
 
-agentID, err := session.Start(ctx)
+agentID, err := session.Start(ctx) // session ID
 ```
 
-| Option            | Effect                                                                      |
-| ----------------- | --------------------------------------------------------------------------- |
-| `Channel`         | The RTC channel the agent joins.                                            |
-| `AgentUID`        | UID the agent occupies; the backend returns this as `agent_uid` for the web client. |
-| `RemoteUIDs`      | Restricts the agent to the requester's UID; prevents cross-channel sniping. |
-| `EnableStringUID` | `false` keeps UIDs numeric for both RTC and RTM.                            |
-| `IdleTimeout`     | Seconds of silence before the session ends.                                 |
-| `ExpiresIn`       | Hard ceiling on session length, mirrors the 1-hour token.                   |
+| Option          | Effect                                                                      |
+| --------------- | --------------------------------------------------------------------------- |
+| `Channel`       | The RTC channel the agent joins.                                            |
+| `AgentUID`      | UID the agent occupies; the backend returns this as `agent_uid` for the web client. |
+| `RemoteUIDs`    | Restricts the agent to the requester's UID; prevents cross-channel sniping. |
+| `IdleTimeout`   | Seconds of silence before the session ends.                                 |
+| `MaxDuration`   | Hard stop after one hour (seconds), mirrors the 1-hour token.               |
+| `AudioScenario` | `"chorus"` selects the ultra-low-latency profile for the web client.        |
 
-`DataChannel`, `EnableRtm`, `EnableTools`, and `EnableErrorMessage` are **not** session options — they live on the agent via `agentkit.WithAdvancedFeatures` and `agentkit.WithParameters`.
+Do not set `ExpiresIn`: the ephemeral session path rejects it. `MaxDuration` is the session ceiling.
 
 ## Editing Each Surface
 
@@ -115,13 +97,13 @@ Edit the `TurnDetectionConfig` passed to `agentkit.WithTurnDetectionConfig`. The
 
 ### Swap STT / LLM / TTS
 
-Replace the corresponding `vendors.New*` constructor. The SDK exposes alternatives — check `github.com/AgoraIO/agora-agents-go/v2/agentkit/vendors`. For a BYOK provider, pass `APIKey: os.Getenv("PROVIDER_API_KEY")` to the constructor and document the env var in `server/.env.example`.
+Replace the corresponding `vendors.New*` constructor. The SDK exposes alternatives — check `github.com/AgoraIO/agora-agents-go/v3/agentkit/vendors`. For a BYOK provider, pass `APIKey: os.Getenv("PROVIDER_API_KEY")` to the constructor and document the env var in `server/.env.example`.
 
 ### Session-Level Tuning
 
 - Lower `IdleTimeout` (e.g. 15) for short demos. It is a pointer field (`&idleTimeout`).
-- `DataChannel`, `EnableErrorMessage`, and `EnableMetrics` are set via `agentkit.WithParameters(&agentkit.SessionParams{...})` on the agent, not in `CreateSessionOptions`.
-- Switch `DataChannel` to `"sct"` only if you are not relying on RTM transcripts or the current RTM event handlers.
+- Lower `MaxDuration` to cap demo sessions more tightly.
+- There is no data-channel choice on v3 sessions: RTM is the only data channel and is always on. Agent metrics and error events are not delivered on v3 sessions.
 
 ## Response Contract
 
@@ -141,7 +123,7 @@ Replace the corresponding `vendors.New*` constructor. The SDK exposes alternativ
 
 The client stores `agent_id` in `agoraData` and later passes it to `/api/stopAgent`.
 
-Stop is best-effort from the browser perspective: `LandingPage` catches and logs stop failures. On the server, `agentService.stop` tries `session.Stop(ctx)` on the in-memory session first (mutex-protected), then falls back to `stopClient.StopAgent(ctx, agentID)` and returns any fallback error.
+If a stop fails, `LandingPage` still ends the call locally, and shows the error on the start screen. On the server, `agentService.stop` tries `session.Stop(ctx)` on the in-memory session first (mutex-protected), then falls back to `v3SessionStopper`, which calls `client.Sessions.Stop(ctx, sessionID)`, logs the first error and returns any fallback error. `sessionAlreadyStopped` treats 404 and 409 `TaskNotRunning` / `TaskConflict` as already stopped, so repeated stops succeed. The SDK also supports `Speak`, `Inject` and `Interrupt` on a running session.
 
 ## Verification
 
@@ -151,6 +133,12 @@ Stop is best-effort from the browser perspective: `LandingPage` catches and logs
 - `generateConfig` UID generation behavior.
 - `start` / `stop` validation behavior.
 
+`server/v3_test.go` exercises:
+
+- `generateConfig` returns a client token with exactly the RTC and RTM services (no ConvoAI service).
+- `sessionAlreadyStopped` for 404 and 409 `TaskNotRunning` / `TaskConflict`.
+- Real `start` / `stop` against a local Platform API stub, selected with `AGORA_AGENTS_V3_BASE_URL`.
+
 After editing `agent.go`, run `make fmt && make verify-backend`.
 
 ## Failure Modes
@@ -159,16 +147,17 @@ After editing `agent.go`, run `make fmt && make verify-backend`.
 | ---------------------------------------------------- | ---------------------------------------------------------------------- |
 | `500 Service not properly configured`                | Missing `AGORA_APP_ID` / `AGORA_APP_CERTIFICATE` in `server/.env`.       |
 | Agent joins but never speaks                         | TTS vendor key missing or wrong `VoiceID`.                              |
-| Agent state stuck in `IDLE`                          | `EnableRtm` is `false` in `WithAdvancedFeatures`, or RTM subscribed before login. |
-| Metrics events missing                               | `EnableMetrics` is not true, `DataChannel` is not `"rtm"`, or the managed service did not emit metrics. |
+| Agent state stuck in `IDLE`                          | RTM subscribed before login, or the client is not logged in to RTM.     |
+| Metrics or error events missing                      | Expected: v3 sessions do not deliver agent metrics or error events. |
+| `start agent` fails with a 4xx naming RTM / data channel / metrics | A v2-era switch was re-added; v3 rejects it. Remove it.     |
 | Build fails: `unknown field`                         | SDK version mismatch; run `go mod tidy` and check `server/go.mod`.      |
 
 ## Parity With the Python Quickstart
 
 The sibling [`agent-quickstart-python`](https://github.com/AgoraIO-Conversational-AI/agent-quickstart-python) repo builds the same managed pipeline in `server/src/agent.py`. When you change a managed agent field here:
 
-- Mirror the change in the Python repo's `agent.py` if the field is part of the family-wide product surface (model, voice, VAD, session options, advanced features, parameters).
-- Keep the field name identical wherever the SDK exposes it under the same name (e.g. `data_channel`, `idle_timeout`, `expires_in`, `enable_metrics`).
+- Mirror the change in the Python repo's `agent.py` if the field is part of the family-wide product surface (model, voice, VAD, session options).
+- Keep the field name identical wherever the SDK exposes it under the same name (e.g. `idle_timeout`, `max_duration`, `audio_scenario`).
 - Cosmetic differences (snake_case Python vs CamelCase Go) are expected; semantic differences are not.
 
 There is no automated cross-repo check today — review by diffing `server/agent.go` against `server/src/agent.py` before merging.

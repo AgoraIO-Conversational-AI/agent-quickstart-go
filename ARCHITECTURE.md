@@ -41,9 +41,9 @@ Agora Cloud Services
 ## Shared Flow
 
 1. `GET /api/get_config` returns app ID, token, channel, user UID, and agent UID.
-2. `POST /api/startAgent` creates a managed agent session scoped to the requesting user.
-3. The agent joins RTC, publishes audio, and emits transcript events over RTM.
-4. `POST /api/stopAgent` stops the in-memory session or falls back to stateless stop by agent ID.
+2. `POST /api/startAgent` creates an ephemeral managed agent session (v3 Platform API, unsaved config) scoped to the requesting user, and returns the session ID as `agent_id`.
+3. The agent joins RTC, publishes audio, and emits transcript and state events over RTM, the only data channel on v3 sessions. Agent metrics and error events are not delivered on v3 sessions.
+4. `POST /api/stopAgent` stops the in-memory session or falls back to a stateless v3 session stop by ID (`client.Sessions.Stop`); a session that is already gone or stopping counts as stopped.
 
 ## API Contract
 
@@ -57,7 +57,7 @@ The frontend always calls `/api/*`. `client/next.config.ts` rewrites those paths
 
 ## Authentication
 
-The Go backend uses app credentials mode with the official Agora Agent Server SDK for Go. Combined RTC + RTM tokens are generated from `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE`, and REST auth is handled by the SDK.
+The Go backend uses app credentials mode with the official Agora Agent Server SDK for Go. Combined RTC + RTM client tokens are generated from `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE` with `agentkit.GenerateClientToken`, and REST auth is handled by the SDK. Client tokens carry no ConvoAI service, so they cannot call the Conversational AI REST API; ConvoAI-service tokens stay server-side.
 
 ## References
 

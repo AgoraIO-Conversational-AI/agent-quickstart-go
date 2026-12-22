@@ -27,7 +27,7 @@ type fakeStopClient struct {
 	stopErr     error
 }
 
-func (c *fakeStopClient) StopAgent(_ context.Context, agentID string) error {
+func (c *fakeStopClient) Stop(_ context.Context, agentID string) error {
 	c.stopCalls++
 	c.lastAgentID = agentID
 	return c.stopErr
@@ -180,6 +180,18 @@ func TestAgentServiceStopFallsBackToClient(t *testing.T) {
 	}
 	if client.stopCalls != 1 || client.lastAgentID != "agent-2" {
 		t.Fatalf("expected fallback stop for agent-2, got calls=%d agent=%q", client.stopCalls, client.lastAgentID)
+	}
+}
+
+func TestAgentServiceStopReportsFailure(t *testing.T) {
+	client := &fakeStopClient{stopErr: errors.New("upstream unavailable")}
+	service := &agentService{
+		stopClient: client,
+		sessions:   map[string]sessionStopper{"agent-4": &fakeSession{stopErr: errors.New("session stale")}},
+	}
+
+	if err := service.stop("agent-4"); err == nil || !strings.Contains(err.Error(), "upstream unavailable") {
+		t.Fatalf("expected the stop failure to be returned, got %v", err)
 	}
 }
 

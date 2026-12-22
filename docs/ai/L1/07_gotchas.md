@@ -50,7 +50,7 @@ If RTC's `client.uid` is `0` (never reported), the handler skips. Swapping the t
 
 ## One Token String, Concrete UID
 
-The quickstart deliberately uses `GenerateConvoAIToken` for both RTC and RTM to keep setup simple. That only works after the backend has resolved a concrete user UID. Do not pass `0` through to RTM login or RTM renewal.
+The quickstart deliberately uses one `GenerateClientToken` string for both RTC and RTM to keep setup simple. It carries no ConvoAI service, so it cannot call the Conversational AI REST API; keep it that way. That only works after the backend has resolved a concrete user UID. Do not pass `0` through to RTM login or RTM renewal.
 
 ## CORS Is Wide Open
 
@@ -74,11 +74,21 @@ The repo's git history is short and entirely human-authored. Keep it that way â€
 
 ## Server-Side Agent Flags
 
-RTM delivery, tool enablement, error messages, and data channel settings belong in `server/agent.go`. The browser only consumes the resulting events; it should not invent server-side agent parameters.
+Agent settings belong in `server/agent.go`; the browser only consumes the resulting events and should not invent server-side agent parameters. On v3 sessions there are no RTM, data-channel, metrics, or error-message switches: the API rejects them, and RTM is always the data channel (server-selected). Agent metrics and error events are not delivered on v3 sessions.
+
+## v3 Session Notes
+
+- The region is optional and defaults to global (`https://agents.api.agora.io`). `AGORA_AGENTS_V3_BASE_URL` overrides the origin.
+- A session status can be `starting`, `running` or `stopping`. Compare statuses without regard to case.
+- Use the model name `speech-2.6-turbo`, and keep `TopP` at 0.9: the API rejects 0.95.
+- `CreateSession` rejects `ExpiresIn`; use `MaxDuration`.
+- `session.Start` returns a session ID (returned as `agent_id`); stop falls back to `client.Sessions.Stop`, which treats 404 and 409 `TaskNotRunning` / `TaskConflict` as already stopped.
+- The SDK also supports `Speak`, `Inject` and `Interrupt` on a running session; this quickstart does not use them.
+- `server/go.mod` requires the SDK at `v3.0.0`.
 
 ## Toolkit 2.10.0 Migration
 
-Pass `rtmEngine` directly to `AgoraVoiceAI.init`; the nested `rtmConfig` is no longer supported. UIKit 1.1.0 declares an optional Toolkit ^1.2.0 peer, while this workspace resolves Toolkit 2.10.0. Validate transcript, agent state, metrics, and teardown in a real call before shipping.
+Pass `rtmEngine` directly to `AgoraVoiceAI.init`; the nested `rtmConfig` is no longer supported. UIKit 1.1.0 declares an optional Toolkit ^1.2.0 peer, while this workspace resolves Toolkit 2.10.0. Validate transcript, agent state, and teardown in a real call before shipping (metrics are not delivered on v3 sessions).
 
 ## Related Deep Dives
 

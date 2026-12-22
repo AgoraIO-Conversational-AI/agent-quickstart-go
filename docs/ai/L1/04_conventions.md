@@ -56,7 +56,7 @@ When adding a new field, mirror its name in both `server/main.go` (or `agent.go`
 
 ## Testing
 
-- Go: `server/main_test.go` covers `parseOptionalInt`, `isValidationError`, `newAgentService` env requirement, `generateConfig`, `start`/`stop` validation, and `newRouter` validation routes. Add new helpers' tests alongside.
+- Go: `server/main_test.go` covers `parseOptionalInt`, `isValidationError`, `newAgentService` env requirement, `generateConfig`, `start`/`stop` validation, and `newRouter` validation routes. `server/v3_test.go` covers the RTC + RTM-only client token, `sessionAlreadyStopped`, and real `start`/`stop` against a local Platform API stub (`AGORA_AGENTS_V3_BASE_URL`). Add new helpers' tests alongside.
 - Client: no Vitest harness. The three `client/scripts/*.ts` files are the regression suite — extend them when contracts change.
 
 ## File Naming
@@ -68,7 +68,7 @@ When adding a new field, mirror its name in both `server/main.go` (or `agent.go`
 
 ## Module Discipline
 
-- `server/agent.go` is the only place that imports `github.com/AgoraIO/agora-agents-go/v2`.
+- `server/agent.go` is the only non-test file that imports `github.com/AgoraIO/agora-agents-go/v3`.
 - `client/src/services/api.ts` is the only place that hard-codes `/api/...` paths (apart from `next.config.ts`).
 - `client/scripts/` must remain dependency-free of `client/src/` — they run before `pnpm build` and stand alone.
 

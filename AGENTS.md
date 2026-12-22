@@ -24,7 +24,8 @@ The sections below (Start Here, Patterns, Anti-Patterns, etc.) remain the canoni
 - Frontend: Next.js 16, React 19, TypeScript, Tailwind CSS, `agora-rtc-react`, `agora-rtm`, `agora-agent-client-toolkit`, and `agora-agent-uikit`
 - Backend: Go + Gin in `server`
 - Web API facade: Next rewrites in `client/next.config.ts`
-- Auth: Token007 generated from `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE`
+- Auth: Token007 generated from `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE`; client tokens are RTC + RTM only (`agentkit.GenerateClientToken`, no ConvoAI service)
+- Agent sessions: ephemeral v3 sessions (`agent.CreateSession`) on `github.com/AgoraIO/agora-agents-go/v3` `v3.0.0`
 - Default agent config: managed Deepgram STT, OpenAI LLM, and MiniMax TTS
 
 ## Supported Modes
@@ -63,6 +64,8 @@ The sections below (Start Here, Patterns, Anti-Patterns, etc.) remain the canoni
 
 - Keep the web client calling `/api/*`; hide backend placement behind Next routing.
 - Keep token expiry and renewal behavior aligned between frontend expectations and the Go backend.
+- Keep tokens returned to clients RTC + RTM only; ConvoAI-service tokens stay server-side.
+- Do not add RTM, data-channel, metrics, or error-message switches to the agent; v3 sessions reject them and always use RTM.
 - Keep RTC client creation StrictMode-safe.
 - Keep transcript speaker mapping based on actual UIDs, not heuristics.
 - Keep managed-provider defaults unless a change intentionally adds a custom provider path.
@@ -156,6 +159,7 @@ Before finishing a change:
 
 ### General rules
 
+- Open v2 changes against `v2` and v3 changes against `v3` (or `main` once v3 is merged there). CI rejects a PR whose SDK version doesn't match its base branch.
 - **No AI tool names** — never mention claude, cursor, copilot, cody, aider, gemini, codex, chatgpt, or gpt-3/4 in commit messages or PR descriptions.
 - **No Co-Authored-By trailers** — omit AI attribution lines.
 - **No `--no-verify`** — let git hooks run normally.

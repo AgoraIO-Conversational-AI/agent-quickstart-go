@@ -179,6 +179,9 @@ export default function LandingPage() {
 				await stopAgent(agoraData.agentId);
 			} catch (nextError) {
 				console.error("Failed to stop agent:", nextError);
+				const reason =
+					nextError instanceof Error ? nextError.message : String(nextError);
+				setError(`The agent could not be stopped: ${reason}`);
 			}
 		}
 

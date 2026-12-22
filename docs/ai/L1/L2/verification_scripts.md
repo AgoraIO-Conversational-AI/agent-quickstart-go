@@ -69,6 +69,12 @@ This is the closest CI gets to a full integration test. It runs `go build` only 
 - `start` / `stop` — validation cases (empty `channelName`, missing `agentId`).
 - `newRouter` — wires the three routes and rejects malformed inputs.
 
+`server/v3_test.go` covers the v3 session path without network access:
+
+- `generateConfig` — decodes the returned token and asserts its services are exactly RTC + RTM (no ConvoAI service).
+- `sessionAlreadyStopped` — 404 and 409 `TaskNotRunning` / `TaskConflict` count as already stopped.
+- `start` / `stop` — real SDK calls against a local Platform API stub selected via `AGORA_AGENTS_V3_BASE_URL`: an ephemeral session start, a session stop, and a repeat stop of a finished session.
+
 Add tests for any new helper or handler in the same commit; failure to do so will not break CI (`go test` only runs what is there) but will leak regressions.
 
 ## Adding a New Route — Checklist

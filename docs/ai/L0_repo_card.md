@@ -11,7 +11,7 @@
 | Language      | Go 1.23 (Gin) backend + Next.js 16 / React 19 / TypeScript client  |
 | Deploy Target | `client/` as Next.js app with rewrites to a reachable Go service   |
 | Owner         | Agora Conversational AI DevEx                                      |
-| Last Reviewed | 2026-09-17                                                         |
+| Last Reviewed | 2026-12-21                                                         |
 | Recipe Role   | `base`                                                             |
 | Recipe Version| `1.0.0`                                                            |
 | Recipe Status | `experimental`                                                     |
@@ -30,3 +30,5 @@ The Audience column helps agents prioritise: **Use** = consuming the quickstart'
 | [06_interfaces](L1/06_interfaces.md)     | Gin route contracts, rewrites, env vars, managed agent payload       | Use & Maintain |
 | [07_gotchas](L1/07_gotchas.md)           | `AGENT_BACKEND_URL` dependency, doc drift, missing assets            | Maintain       |
 | [08_security](L1/08_security.md)         | Cert handling, CORS, token expiry, server-only env                   | Maintain       |
+
+The [Platform app](../../platform/README.md) runs independently under `platform/`. Keep its dependencies and server-side Customer ID and Customer Secret separate from the root RTC app.

@@ -87,6 +87,8 @@ Set `AGORA_AREA` to your project's Console region (`US` by default; the Agora CL
 
 A missing key fails `newAgentService` and names the variable.
 
+Keep this setting stable: `v2` is maintained long term and still receives fixes, while `main` (v3) has no region setting. Docs call it your project's Console region and don't name regions or countries.
+
 Agent parameters: `DataChannel: "rtm"`, `EnableErrorMessage: true`, `EnableMetrics: true`. Advanced features: `EnableRtm: true`, `EnableTools: true`. Session options: `IdleTimeout: 30`, `ExpiresIn: ExpiresInHours(1)`, `EnableStringUID: false`.
 
 ## Why This Shape
